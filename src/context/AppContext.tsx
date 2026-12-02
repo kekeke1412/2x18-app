@@ -133,11 +133,24 @@ export function AppProvider({ children }) {
       setGoogleDialog({ busy: false, error: message });
     }
   };
+  const findMemberForAuth = async (user, fallbackEmail = '') => {
+    const direct = (await get(ref(db, `2x18_members/${safeKey(user.uid)}`))).val();
+    if (direct) return direct;
+    try {
+      const email = (user.email || fallbackEmail || '').toLowerCase();
+      return toArr((await get(ref(db, '2x18_members'))).val()).find(
+        m => m.uid === user.uid || m.id === user.uid ||
+          (email && ((m.email || '').toLowerCase() === email || (m.mailSchool || '').toLowerCase() === email))
+      ) || null;
+    } catch {
+      return null;
+    }
+  };
   const loginWithGoogle = async () => {
     const provider = new GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' });
     try {
       const { user } = await signInWithPopup(auth, provider);
-      const member = toArr((await get(ref(db, '2x18_members'))).val()).find(m => m.uid === user.uid || m.id === user.uid || m.email === user.email || m.mailSchool === user.email);
+      const member = await findMemberForAuth(user);
       if (!member) {
         const fresh = { id: user.uid, uid: user.uid, email: user.email || '', mailSchool: user.email || '', fullName: user.displayName || 'Thành viên', avatarUrl: user.photoURL || '', avatar: 'TV', role: 'member', status: 'pending', mssv: '', phone: '', gender: '', registeredAt: new Date().toISOString() };
         await store.add('2x18_members', fresh); await signOut(auth); return { status: 'pending', name: fresh.fullName, email: fresh.email };
@@ -149,7 +162,7 @@ export function AppProvider({ children }) {
   };
   const login = async (email, password) => {
     const { user } = await signInWithEmailAndPassword(auth, email, password);
-    const member = toArr((await get(ref(db, '2x18_members'))).val()).find(m => m.id === user.uid || m.uid === user.uid || m.email === email || m.mailSchool === email);
+    const member = await findMemberForAuth(user, email);
     if (!member || member.status !== 'active') { await signOut(auth); throw new Error(member ? 'PENDING' : 'NOT_FOUND'); }
     setCurrentUser({ ...member, uid: user.uid });
   };
