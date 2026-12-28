@@ -1,18 +1,20 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { calcGpaStats } from '../src/utils/gradeUtils';
-import { computeCPA } from '../src/utils/dashboardUtils';
+import { computeCPA, computeGroupSemesterGPA } from '../src/utils/dashboardUtils';
 import { subjectDatabase } from '../src/data';
 import { GradesTable } from '../src/components/profile/GradesTable';
 import { SemesterSelector } from '../src/components/dashboard/SemesterSelector';
 import { GroupGPACard, sortMembersByGpa } from '../src/components/dashboard/GroupGPACard';
+import { GroupSemesterGPACard } from '../src/components/dashboard/GroupSemesterGPACard';
 
 vi.mock('../src/context/AppContext', () => ({
   useOptionalApp: () => ({ isCore: true }),
 }));
 
 describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
+  afterEach(() => cleanup());
   const mandatorySubs = subjectDatabase.filter(s => !s.excludeCPA && !s.electiveGroup);
   const subA = mandatorySubs[0];
   const subB = mandatorySubs[1];
@@ -158,5 +160,40 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     expect(screen.getByText('GPA theo học kỳ · Trần Quang Minh')).toBeTruthy();
     expect(screen.getByText('Hệ 10: 9.20')).toBeTruthy();
     expect(screen.getByText('Hệ 10: 8.60')).toBeTruthy();
+  });
+
+  it('computes and renders group average GPA per semester (hệ 4 & hệ 10) dividing by active semester members', () => {
+    const gradesAn = {
+      [subA.id]: { status: 'Đã học', semester: '1', cc: 8.0, gk: 8.0, ck: 8.0 }, // he4=3.5, he10=8.0
+    };
+    const gradesMinh = {
+      [subA.id]: { status: 'Đã học', semester: '1', cc: 9.0, gk: 9.0, ck: 9.0 }, // he4=4.0, he10=9.0
+      [subB.id]: { status: 'Đã học', semester: '2', cc: 8.6, gk: 8.6, ck: 8.6 }, // he4=3.7, he10=8.6
+    };
+    const members = [
+      { id: 'u1', fullName: 'Nguyễn Văn An', status: 'active' },
+      { id: 'u2', fullName: 'Trần Quang Minh', status: 'active' },
+      { id: 'u3', fullName: 'Lê Chưa Có Điểm', status: 'active' },
+    ];
+    const allGrades = { u1: gradesAn, u2: gradesMinh, u3: {} };
+
+    const pts = computeGroupSemesterGPA(allGrades, members);
+    expect(pts).toEqual([
+      { sem: '1', avg4: '3.75', avg10: '8.50', memberCount: 2 },
+      { sem: '2', avg4: '3.70', avg10: '8.60', memberCount: 1 },
+    ]);
+
+    render(
+      <GroupSemesterGPACard
+        allGrades={allGrades}
+        members={members}
+        semesterNames={{ '1': 'HKI 2025–26', '2': 'HKII 2025–26' }}
+      />
+    );
+    expect(screen.getByText('GPA trung bình cả nhóm theo kỳ')).toBeTruthy();
+    expect(screen.getByText('3.75')).toBeTruthy();
+    expect(screen.getByText('Hệ 10: 8.50 · 2 TV')).toBeTruthy();
+    expect(screen.getByText('3.70')).toBeTruthy();
+    expect(screen.getByText('Hệ 10: 8.60 · 1 TV')).toBeTruthy();
   });
 });

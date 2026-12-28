@@ -29,6 +29,44 @@ export function computeCPA(grades: Record<string, any> = {}) {
   };
 }
 
+export interface GroupSemesterGpaPoint {
+  sem: string;
+  avg4: string;
+  avg10: string;
+  memberCount: number;
+}
+
+export function computeGroupSemesterGPA(
+  allGrades: Record<string, Record<string, any>> = {},
+  members: Array<{ id: string }> = []
+): GroupSemesterGpaPoint[] {
+  const buckets: Record<string, { sum4: number; sum10: number; count: number }> = {};
+
+  members.forEach(m => {
+    const stats = calcGpaStats(allGrades?.[m.id] || {});
+    Object.entries(stats.semGPA).forEach(([sem, v4]) => {
+      const n4 = parseFloat(v4);
+      const n10 = parseFloat(stats.semGPA10?.[sem] || '');
+      if (Number.isNaN(n4)) return;
+      if (!buckets[sem]) buckets[sem] = { sum4: 0, sum10: 0, count: 0 };
+      buckets[sem].sum4 += n4;
+      if (!Number.isNaN(n10)) buckets[sem].sum10 += n10;
+      buckets[sem].count += 1;
+    });
+  });
+
+  const fmt2 = (num: number) => (Math.round((num + Number.EPSILON) * 100) / 100).toFixed(2);
+
+  return Object.entries(buckets)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([sem, b]) => ({
+      sem,
+      avg4: fmt2(b.sum4 / b.count),
+      avg10: fmt2(b.sum10 / b.count),
+      memberCount: b.count,
+    }));
+}
+
 export const cpaColor = (v: string | number) => {
   const n = typeof v === 'number' ? v : parseFloat(v);
   if (Number.isNaN(n)) return 'text-gray-400';

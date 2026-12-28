@@ -30,6 +30,7 @@ export function SemesterSelector({
   memberCpa10,
   readOnly = false,
   emptyMessage,
+  className = 'mb-6',
 }: any) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -56,7 +57,7 @@ export function SemesterSelector({
   }));
 
   return (
-    <div className="glass overflow-hidden mb-6">
+    <div className={`glass overflow-hidden ${className}`}>
       <div className="px-5 py-4 border-b border-[var(--border-default)] flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           {member ? (

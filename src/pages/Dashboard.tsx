@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useSemesterNames, computeCPA, cpaColor } from '../utils/dashboardUtils';
 import { SemesterSelector } from '../components/dashboard/SemesterSelector';
 import { GroupGPACard } from '../components/dashboard/GroupGPACard';
+import { GroupSemesterGPACard } from '../components/dashboard/GroupSemesterGPACard';
 import { LearningProgressCard } from '../components/dashboard/LearningProgressCard';
 import { RadarChartCard } from '../components/dashboard/RadarChartCard';
 import { GroupVelocityCard } from '../components/dashboard/GroupVelocityCard';
@@ -598,19 +599,27 @@ export default function Dashboard() {
                       members={activeMembers}
                     />
                   </div>
-                  {selectedAnalyticsMember && (
-                    <SemesterSelector
-                      semGPA={selectedMemberStats.semGPA}
-                      semGPA10={selectedMemberStats.semGPA10}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {selectedAnalyticsMember && (
+                      <SemesterSelector
+                        semGPA={selectedMemberStats.semGPA}
+                        semGPA10={selectedMemberStats.semGPA10}
+                        semesterNames={semesterNames}
+                        updateSemesterName={updateSemesterName}
+                        member={selectedAnalyticsMember}
+                        memberCpa={selectedMemberStats.cpa}
+                        memberCpa10={selectedMemberStats.cpa10}
+                        readOnly
+                        className=""
+                        emptyMessage="Thành viên này chưa có dữ liệu GPA theo từng học kỳ."
+                      />
+                    )}
+                    <GroupSemesterGPACard
+                      allGrades={allGrades}
+                      members={activeMembers}
                       semesterNames={semesterNames}
-                      updateSemesterName={updateSemesterName}
-                      member={selectedAnalyticsMember}
-                      memberCpa={selectedMemberStats.cpa}
-                      memberCpa10={selectedMemberStats.cpa10}
-                      readOnly
-                      emptyMessage="Thành viên này chưa có dữ liệu GPA theo từng học kỳ."
                     />
-                  )}
+                  </div>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <RadarChartCard myGrades={myGrades} />
                     <GroupVelocityCard allGrades={allGrades} members={activeMembers} />
