@@ -1,4 +1,3 @@
-// @ts-nocheck
 // src/pages/CalendarPage.jsx
 // Full Google Calendar–style: Month / Week / Day views
 // Auto-syncs: tasks deadlines, attendance sessions, votes with deadlines
@@ -9,8 +8,9 @@ import { useApp } from '../context/AppContext';
 import { createCalendarEvent } from '../services/googleApi';
 import { scheduleReminder, cancelReminder } from '../services/notificationService';
 import { withGoogleAuthorization } from '../services/googleErrors.js';
-import { localDateStr, safeExternalUrl } from '../utils/stringUtils';
+import { localDateStr, safeExternalUrl, isValidTimeRange } from '../utils/stringUtils';
 import { motion, AnimatePresence } from 'framer-motion';
+import GlassDialog from '../components/ui/GlassDialog';
 
 const REMINDER_OPTIONS = [
   { value: 0,    label: 'Không nhắc' },
@@ -30,13 +30,13 @@ const DOW_SHORT = ['CN','T2','T3','T4','T5','T6','T7'];
 const HOURS     = Array.from({length:24},(_,i)=>i);
 
 const EVENT_TYPES = [
-  { value:'sme',      label:'Họp nhóm SME', color:'#3b82f6', bg:'rgba(59,130,246,0.18)'  },
-  { value:'deadline', label:'Deadline',     color:'#ef4444', bg:'rgba(239,68,68,0.18)'   },
-  { value:'event',    label:'Sự kiện',      color:'#f59e0b', bg:'rgba(245,158,11,0.18)'  },
-  { value:'study',    label:'Học tập',      color:'#10b981', bg:'rgba(16,185,129,0.18)'  },
-  { value:'vote',     label:'Bình chọn',    color:'#8b5cf6', bg:'rgba(139,92,246,0.18)'  },
-  { value:'attend',   label:'Điểm danh',    color:'#06b6d4', bg:'rgba(6,182,212,0.18)'   },
-  { value:'other',    label:'Khác',         color:'#6b7280', bg:'rgba(107,114,128,0.18)' },
+  { value:'sme',      label:'Họp nhóm SME', color:'var(--semantic-blue-text)',   bg:'rgba(26,115,232,0.16)'  },
+  { value:'deadline', label:'Deadline',     color:'var(--semantic-red-text)',    bg:'rgba(217,48,37,0.16)'   },
+  { value:'event',    label:'Sự kiện',      color:'var(--semantic-yellow-text)', bg:'rgba(245,158,11,0.18)'  },
+  { value:'study',    label:'Học tập',      color:'var(--semantic-green-text)',  bg:'rgba(30,142,62,0.16)'   },
+  { value:'vote',     label:'Bình chọn',    color:'#8b5cf6',                     bg:'rgba(139,92,246,0.18)'  },
+  { value:'attend',   label:'Điểm danh',    color:'var(--semantic-cyan-text)',   bg:'rgba(6,182,212,0.16)'   },
+  { value:'other',    label:'Khác',         color:'var(--text-secondary)',       bg:'rgba(107,114,128,0.16)' },
 ];
 
 const typeStyle  = t => EVENT_TYPES.find(e => e.value === t) || EVENT_TYPES[6];
@@ -201,6 +201,10 @@ export default function CalendarPage() {
   };
   const saveForm = async (syncToGoogle = false) => {
     if (!form.title?.trim() || !form.date) return;
+    if (!form.allDay && form.startTime && form.endTime && !isValidTimeRange(form.startTime, form.endTime)) {
+      toast('Giờ kết thúc phải sau giờ bắt đầu.', 'error');
+      return;
+    }
     let ev = { ...form, title: form.title.trim() };
     const saved = modal.mode === 'new' ? await addEvent(ev) : await editEvent(ev);
     if (!saved) return;
@@ -220,7 +224,8 @@ export default function CalendarPage() {
           }));
         if (res) {
           toast(`Đã đồng bộ lên Google Calendar! ✅`, 'success');
-          if (res.htmlLink) window.open(res.htmlLink, '_blank');
+          const safeLink = safeExternalUrl(res.htmlLink);
+          if (safeLink) window.open(safeLink, '_blank', 'noopener,noreferrer');
         }
       } catch (err) {
         toast(err.message || 'Lỗi đồng bộ Calendar', 'error');
@@ -260,26 +265,10 @@ export default function CalendarPage() {
     );
   };
 
-  // ── Current-time indicator ────────────────────────────────
-  // Renders a red Google-Calendar-style line for today's current time
-  // pct = fraction through the current hour (0..1)
+  // ── Current-time indicator coordinates (Week + Day views) ─────────────────
   const nowDateStr = ds(nowTime.getFullYear(), nowTime.getMonth(), nowTime.getDate());
   const nowHour    = nowTime.getHours();
   const nowPct     = nowTime.getMinutes() / 60; // 0..1
-
-  const NowLine = ({ dateStr, rowH }) => {
-    if (dateStr !== nowDateStr) return null;
-    return (
-      <div
-        className="absolute left-0 right-0 z-20 pointer-events-none"
-        style={{ top: `${nowHour * rowH + nowPct * rowH}px` }}>
-        <div className="flex items-center">
-          <div className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0 -ml-1"/>
-          <div className="flex-1 h-px bg-red-500"/>
-        </div>
-      </div>
-    );
-  };
 
   // ── MONTH VIEW ────────────────────────────────────────────
   const renderMonth = () => {
@@ -299,7 +288,7 @@ export default function CalendarPage() {
           ))}
         </div>
         {/* Cells */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 overflow-y-auto custom-scrollbar pb-24 lg:pb-0">
           <div className="grid grid-cols-7">
             {cells.map((d,i)=>{
               const dateStr = d ? ds(curYear,curMonth,d) : null;
@@ -307,7 +296,7 @@ export default function CalendarPage() {
               const evs   = dateStr ? eventsFor(dateStr) : [];
               return (
                 <div key={i}
-                  className={`min-h-[100px] border-b border-r border-gray-800/30 p-1.5 relative group cursor-pointer transition-colors ${!d?'bg-[#0e0e0e]':isT?'bg-blue-500/5':'hover:bg-[#1a1a1a]'}`}
+                  className={`min-h-[100px] border-b border-r border-gray-800/30 p-1.5 relative group cursor-pointer transition-colors ${!d?'bg-[var(--bg-subtle)]/50':isT?'bg-blue-500/5':'hover:bg-[#1a1a1a]'}`}
                   onClick={()=>{ if(d){ setCurDay(d); openNew(ds(curYear,curMonth,d)); } }}>
                   {d && (
                     <div className={`text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full mb-1 ${isT?'bg-blue-600 text-white':'text-gray-400 group-hover:text-white'}`}>
@@ -361,7 +350,8 @@ export default function CalendarPage() {
           </div>
           {days.map((d,i)=>{
             const dateStr = ds(d.getFullYear(),d.getMonth(),d.getDate());
-            const evs = eventsFor(dateStr).filter(e=>e.allDay);
+            // LOG-16: Include events lacking startTime in the All-day row so they never vanish
+            const evs = eventsFor(dateStr).filter(e=>e.allDay || !e.startTime);
             return (
               <div key={i} className="border-r border-gray-800/20 last:border-r-0 p-0.5 space-y-0.5">
                 {evs.map(ev=>(
@@ -373,7 +363,7 @@ export default function CalendarPage() {
         </div>
 
         {/* Hour grid */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar" ref={scrollRef}>
+        <div className="flex-1 overflow-y-auto custom-scrollbar pb-24 lg:pb-0" ref={scrollRef}>
           {/* Positioning wrapper for NowLine */}
           <div className="relative" style={{gridTemplateColumns:'56px repeat(7,1fr)'}}>
             {/* NowLine — positioned absolutely over entire column for today */}
@@ -429,8 +419,8 @@ export default function CalendarPage() {
   // ── DAY VIEW ──────────────────────────────────────────────
   const renderDay = () => {
     const dateStr  = ds(curYear,curMonth,curDay);
-    const allDayEs = eventsFor(dateStr).filter(e=>e.allDay);
-    const timedEs  = eventsFor(dateStr).filter(e=>!e.allDay);
+    const allDayEs = eventsFor(dateStr).filter(e=>e.allDay || !e.startTime);
+    const timedEs  = eventsFor(dateStr).filter(e=>!e.allDay && Boolean(e.startTime));
     const isToday  = dateStr === nowDateStr;
 
     return (
@@ -445,7 +435,7 @@ export default function CalendarPage() {
           </div>
         )}
         {/* Timed slots */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar" ref={scrollRef}>
+        <div className="flex-1 overflow-y-auto custom-scrollbar pb-24 lg:pb-0" ref={scrollRef}>
           {/* Relative wrapper for NowLine */}
           <div className="relative">
             {/* NowLine for day view */}
@@ -558,8 +548,11 @@ export default function CalendarPage() {
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="fixed z-50 bg-[#1e1e1e] border border-gray-700 rounded-2xl shadow-2xl w-72 p-4"
-              style={{ top: Math.min(popup.y, window.innerHeight-340), left: Math.min(popup.x, window.innerWidth-300) }}
+              className="fixed z-50 bg-[#1e1e1e] border border-gray-700 rounded-2xl shadow-2xl w-[min(18rem,calc(100vw-16px))] max-h-[calc(100dvh-16px)] overflow-y-auto p-4"
+              style={{
+                top: Math.max(8, Math.min(popup.y, window.innerHeight - 340)),
+                left: Math.max(8, Math.min(popup.x, window.innerWidth - 300)),
+              }}
             >
               {(() => {
                 const ev = popup.event;
@@ -619,104 +612,94 @@ export default function CalendarPage() {
         )}
       </AnimatePresence>
 
-      {/* ── Add/Edit Modal ── */}
-      <AnimatePresence>
-        {modal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={()=>setModal(null)}>
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-md shadow-2xl" 
-              onClick={e=>e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-                <h3 className="font-bold text-white">{modal.mode==='new'?'Thêm sự kiện':'Chỉnh sửa sự kiện'}</h3>
-                <button onClick={()=>setModal(null)}><X className="w-5 h-5 text-gray-500 hover:text-white"/></button>
-              </div>
-              <div className="px-5 py-4 space-y-3 max-h-[70vh] overflow-y-auto custom-scrollbar">
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">TIÊU ĐỀ *</label>
-                  <input className="input-dark" value={form.title||''} onChange={e=>setForm(f=>({...f,title:e.target.value}))} autoFocus placeholder="Tên sự kiện..."/>
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
-                  <select className="input-dark" value={form.type||'other'} onChange={e=>setForm(f=>({...f,type:e.target.value}))}>
-                    {EVENT_TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">NGÀY</label>
-                  <input type="date" className="input-dark" value={form.date||''} onChange={e=>setForm(f=>({...f,date:e.target.value}))}/>
-                  {form.date && <p className="text-[10px] text-gray-600 mt-1">📅 {fmtDate(form.date)}</p>}
-                </div>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={!!form.allDay} onChange={e=>setForm(f=>({...f,allDay:e.target.checked}))}/>
-                  <span className="text-sm text-gray-300">Cả ngày</span>
-                </label>
-                {!form.allDay && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ BẮT ĐẦU</label>
-                      <input type="time" className="input-dark" value={form.startTime||''} onChange={e=>setForm(f=>({...f,startTime:e.target.value}))}/>
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ KẾT THÚC</label>
-                      <input type="time" className="input-dark" value={form.endTime||''} onChange={e=>setForm(f=>({...f,endTime:e.target.value}))}/>
-                    </div>
-                  </div>
-                )}
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">ĐỊA ĐIỂM / LINK HỌP</label>
-                  <input className="input-dark" value={form.location||''} onChange={e=>setForm(f=>({...f,location:e.target.value}))} placeholder="Google Meet, Zoom, Phòng học..."/>
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">THÀNH PHẦN</label>
-                  <input className="input-dark" value={form.guests||''} onChange={e=>setForm(f=>({...f,guests:e.target.value}))} placeholder="Cả nhóm, Core, SME..."/>
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">GHI CHÚ</label>
-                  <textarea rows={2} className="input-dark resize-none" value={form.desc||''} onChange={e=>setForm(f=>({...f,desc:e.target.value}))} placeholder="Mô tả thêm..."/>
-                </div>
-                {/* Nhắc nhở */}
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1 flex items-center gap-1">
-                    <Clock className="w-3 h-3"/> NHẮC NHỞ
-                  </label>
-                  <select className="input-dark" value={form.reminderMinutes ?? 30}
-                    onChange={e => setForm(f => ({...f, reminderMinutes: Number(e.target.value)}))}>
-                    {REMINDER_OPTIONS.map(o => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
-                  {(form.reminderMinutes > 0) && (
-                    <p className="text-[10px] text-blue-400 mt-1 flex items-center gap-1">
-                      ⏰ Sẽ nhắc trên màn hình + email khi đồng bộ GG Calendar
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="flex gap-3 px-5 py-4 border-t border-gray-800 flex-wrap">
-                {modal.mode==='edit' && (
-                  <button onClick={()=>delEv(form.id)} className="px-4 py-2 text-red-400 border border-red-500/20 rounded-xl text-sm hover:bg-red-500/10">Xóa</button>
-                )}
-                <button onClick={()=>setModal(null)} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400 hover:bg-[#252525]">Hủy</button>
-                <button onClick={()=>saveForm(false)} disabled={isSyncing}
-                  className="flex-1 py-2 bg-[#252525] hover:bg-[#303030] border border-gray-700 text-white font-bold text-sm rounded-xl transition-all">
-                  {modal.mode==='new'?'Lưu':'Lưu'}
-                </button>
-                <button onClick={()=>saveForm(true)} disabled={isSyncing}
-                  className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-1.5">
-                  {isSyncing
-                    ? <><Clock className="w-3.5 h-3.5 animate-spin"/> Đang...</>
-                    : <><CalendarCheck className="w-3.5 h-3.5"/> + GG Cal</>
-                  }
-                </button>
-              </div>
-            </motion.div>
+      {/* ── Add/Edit Modal via GlassDialog Top Layer (UI-02 & UI-10) ── */}
+      <GlassDialog
+        open={Boolean(modal)}
+        onClose={() => setModal(null)}
+        title={modal?.mode === 'new' ? 'Thêm sự kiện' : 'Chỉnh sửa sự kiện'}
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex gap-2.5 flex-wrap">
+            {modal?.mode === 'edit' && (
+              <button type="button" onClick={() => delEv(form.id)} className="px-4 py-2 text-red-400 border border-red-500/20 rounded-xl text-sm hover:bg-red-500/10">Xóa</button>
+            )}
+            <button type="button" onClick={() => setModal(null)} className="flex-1 py-2 border border-[var(--border-default)] rounded-xl text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]">Hủy</button>
+            <button type="button" onClick={() => saveForm(false)} disabled={isSyncing}
+              className="flex-1 py-2 bg-[var(--bg-subtle)] hover:bg-[var(--bg-surface)] border border-[var(--border-default)] text-[var(--text-primary)] font-bold text-sm rounded-xl transition-all">
+              Lưu
+            </button>
+            <button type="button" onClick={() => saveForm(true)} disabled={isSyncing}
+              className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-1.5">
+              {isSyncing
+                ? <><Clock className="w-3.5 h-3.5 animate-spin"/> Đang...</>
+                : <><CalendarCheck className="w-3.5 h-3.5"/> + GG Cal</>
+              }
+            </button>
           </div>
-        )}
-      </AnimatePresence>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">TIÊU ĐỀ *</label>
+            <input className="input-dark" value={form.title||''} onChange={e=>setForm(f=>({...f,title:e.target.value}))} autoFocus placeholder="Tên sự kiện..."/>
+          </div>
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
+            <select className="input-dark" value={form.type||'other'} onChange={e=>setForm(f=>({...f,type:e.target.value}))}>
+              {EVENT_TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">NGÀY</label>
+            <input type="date" className="input-dark" value={form.date||''} onChange={e=>setForm(f=>({...f,date:e.target.value}))}/>
+            {form.date && <p className="text-[10px] text-gray-500 mt-1">📅 {fmtDate(form.date)}</p>}
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer py-1">
+            <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={!!form.allDay} onChange={e=>setForm(f=>({...f,allDay:e.target.checked}))}/>
+            <span className="text-sm text-gray-300">Cả ngày</span>
+          </label>
+          {!form.allDay && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ BẮT ĐẦU</label>
+                <input type="time" className="input-dark" value={form.startTime||''} onChange={e=>setForm(f=>({...f,startTime:e.target.value}))}/>
+              </div>
+              <div>
+                <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ KẾT THÚC</label>
+                <input type="time" className="input-dark" value={form.endTime||''} onChange={e=>setForm(f=>({...f,endTime:e.target.value}))}/>
+              </div>
+            </div>
+          )}
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">ĐỊA ĐIỂM / LINK HỌP</label>
+            <input className="input-dark" value={form.location||''} onChange={e=>setForm(f=>({...f,location:e.target.value}))} placeholder="Google Meet, Zoom, Phòng học..."/>
+          </div>
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">THÀNH PHẦN</label>
+            <input className="input-dark" value={form.guests||''} onChange={e=>setForm(f=>({...f,guests:e.target.value}))} placeholder="Cả nhóm, Core, SME..."/>
+          </div>
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">GHI CHÚ</label>
+            <textarea rows={2} className="input-dark resize-none" value={form.desc||''} onChange={e=>setForm(f=>({...f,desc:e.target.value}))} placeholder="Mô tả thêm..."/>
+          </div>
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1 flex items-center gap-1">
+              <Clock className="w-3 h-3"/> NHẮC NHỞ
+            </label>
+            <select className="input-dark" value={form.reminderMinutes ?? 30}
+              onChange={e => setForm(f => ({...f, reminderMinutes: Number(e.target.value)}))}>
+              {REMINDER_OPTIONS.map(o => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            {(form.reminderMinutes > 0) && (
+              <p className="text-[10px] text-blue-400 mt-1 flex items-center gap-1">
+                ⏰ Sẽ nhắc trên màn hình + email khi đồng bộ GG Calendar
+              </p>
+            )}
+          </div>
+        </div>
+      </GlassDialog>
     </div>
   );
 }
@@ -741,7 +724,8 @@ function SyncGCalButton({ ev, requireGoogleAuth, toast }) {
       if (!res) { setSyncing(false); return; }
       toast('Đã đẩy lên Google Calendar! ✅', 'success');
       setSynced(true);
-      if (res.htmlLink) window.open(res.htmlLink, '_blank');
+      const safeLink = safeExternalUrl(res.htmlLink);
+      if (safeLink) window.open(safeLink, '_blank', 'noopener,noreferrer');
     } catch (err) {
       toast(err.message || 'Lỗi đồng bộ', 'error');
     }

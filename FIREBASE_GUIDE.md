@@ -1,3 +1,5 @@
+> **[DEPRECATED / LỊCH SỬ]** Tài liệu hướng dẫn chuyển đổi sơ khai từ `localStorage`. **KHÔNG dùng cấu hình Security Rules mẫu trong tài liệu này cho production** — luôn triển khai tệp `database.rules.json` chính thức của kho lưu trữ (xem `MIGRATION_GUIDE.md`).
+
 # Hướng dẫn chuyển sang Firebase Realtime Database
 
 ## Tại sao nên dùng Firebase?

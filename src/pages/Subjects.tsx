@@ -1,5 +1,5 @@
 // src/pages/Subjects.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   BookOpen, Search, ShieldCheck, User, ChevronDown, ChevronUp,
   FileText, X, Star, MessageSquare, Send, Plus, Trash2, Check, Edit3, Link, Users,
@@ -10,7 +10,9 @@ import { useApp } from '../context/AppContext';
 import { uploadToDrive } from '../services/googleApi';
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from '../components/UserAvatar';
+import GlassDialog from '../components/ui/GlassDialog';
 import { safeExternalUrl, isImeComposing } from '../utils/stringUtils';
+import { UPLOAD_ACCEPT_ATTR, validateUploadFile } from '../utils/fileValidation';
 import { useSmeMap, useDocs, useSubjectTasks, useSubjectComments, useMembers } from '../hooks/useDomainQueries';
 
 const progressColor = p => p>=80?'#22c55e':p>=50?'#3b82f6':p>=25?'#f59e0b':'#ef4444';
@@ -45,78 +47,57 @@ function MemberProgressModal({ member, subjectId, subjectName, onClose }) {
   const initials = (member?.fullName || '?').split(' ').filter(Boolean).map(w=>w[0]).slice(-2).join('').toUpperCase();
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" 
-      onClick={onClose}
+    <GlassDialog
+      open={true}
+      onClose={onClose}
+      title={member?.fullName || 'Tiến độ thành viên'}
+      subtitle={subjectName}
+      maxWidthClass="max-w-sm"
     >
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-sm shadow-2xl max-h-[80vh] flex flex-col"
-        onClick={e=>e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            {member?.avatarUrl
-              ? <img src={member.avatarUrl} alt="" className="w-9 h-9 rounded-xl object-cover border border-gray-700 shrink-0"/>
-              : <div className="w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold text-sm shrink-0">{initials}</div>
-            }
-            <div className="min-w-0">
-              <div className="font-bold text-white text-sm truncate">{member?.fullName}</div>
-              <div className="text-[10px] text-gray-500 truncate">{subjectName}</div>
+      <div className="space-y-4">
+        <div className="flex items-center gap-3 pb-3 border-b border-[var(--border-default)]">
+          {safeExternalUrl(member?.avatarUrl)
+            ? <img src={safeExternalUrl(member?.avatarUrl)!} alt="" className="w-10 h-10 rounded-xl object-cover border border-[var(--border-default)] shrink-0"/>
+            : <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold text-sm shrink-0">{initials}</div>
+          }
+          <div className="flex-1 min-w-0">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-xs text-[var(--text-secondary)]">Tiến độ checklist</span>
+              <span className="text-sm font-black" style={{color:progressColor(pct)}}>{pct}%</span>
             </div>
+            <ProgressBar value={pct} height={6}/>
+            <div className="text-[10px] text-[var(--text-secondary)] mt-1">{done}/{tasks.length} mục đã hoàn thành</div>
           </div>
-          <button onClick={onClose} className="p-1 text-gray-500 hover:text-white ml-2 shrink-0">
-            <X className="w-5 h-5"/>
-          </button>
         </div>
 
-        {/* Progress summary */}
-        <div className="px-5 py-3 border-b border-gray-800 shrink-0">
-          <div className="flex justify-between items-center mb-1.5">
-            <span className="text-xs text-gray-400">Tiến độ checklist</span>
-            <span className="text-sm font-black" style={{color:progressColor(pct)}}>{pct}%</span>
-          </div>
-          <ProgressBar value={pct} height={6}/>
-          <div className="text-[10px] text-gray-500 mt-1">{done}/{tasks.length} mục đã hoàn thành</div>
-        </div>
-
-        {/* Checklist */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar px-5 py-3">
-          {tasks.length === 0 ? (
-            <div className="text-center py-8 text-gray-600 text-sm">SME chưa tạo checklist cho môn này.</div>
-          ) : (
-            <div className="space-y-1.5">
-              {tasks.map((t) => {
-                const checked = !!t.doneBy?.[member?.id];
-                return (
-                  <div key={t.id}
-                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-colors ${
-                      checked
-                        ? 'bg-green-500/8 border-green-500/20'
-                        : 'bg-[#111] border-gray-800'
-                    }`}>
-                    <div className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
-                      checked ? 'bg-green-500' : 'bg-gray-800 border border-gray-700'
-                    }`}>
-                      {checked && <Check className="w-2.5 h-2.5 text-white"/>}
-                    </div>
-                    <span className={`text-xs flex-1 leading-snug ${checked ? 'text-gray-400 line-through' : 'text-gray-300'}`}>
-                      {t.title}
-                    </span>
+        {tasks.length === 0 ? (
+          <div className="text-center py-8 text-[var(--text-secondary)] text-sm">SME chưa tạo checklist cho môn này.</div>
+        ) : (
+          <div className="space-y-1.5">
+            {tasks.map((t) => {
+              const checked = !!t.doneBy?.[member?.id];
+              return (
+                <div key={t.id}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-colors ${
+                    checked
+                      ? 'bg-green-500/8 border-green-500/20'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
+                  }`}>
+                  <div className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
+                    checked ? 'bg-green-500' : 'bg-[var(--bg-surface)] border border-[var(--border-default)]'
+                  }`}>
+                    {checked && <Check className="w-2.5 h-2.5 text-white"/>}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
+                  <span className={`text-xs flex-1 leading-snug ${checked ? 'text-[var(--text-secondary)] line-through' : 'text-[var(--text-primary)]'}`}>
+                    {t.title}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </GlassDialog>
   );
 }
 // ── Group Progress Modal ──────────────────────────────────────────────
@@ -126,69 +107,51 @@ function GroupProgressModal({ subjectId, subjectName, learners, onClose }) {
   const totalLearners = learners.length;
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" 
-      onClick={onClose}
+    <GlassDialog
+      open={true}
+      onClose={onClose}
+      title="Thống kê Checklist Nhóm"
+      subtitle={`${subjectName} · ${totalLearners} thành viên`}
+      maxWidthClass="max-w-md"
     >
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-md shadow-2xl max-h-[80vh] flex flex-col"
-        onClick={e=>e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800 shrink-0">
-          <div>
-            <h3 className="font-bold text-white text-sm">Thống kê Checklist Nhóm</h3>
-            <div className="text-[10px] text-gray-500 mt-0.5">{subjectName} · {totalLearners} thành viên</div>
-          </div>
-          <button onClick={onClose} className="p-1 text-gray-500 hover:text-white shrink-0">
-            <X className="w-5 h-5"/>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto custom-scrollbar px-5 py-4 space-y-4">
-          {tasks.length === 0 ? (
-            <div className="text-center py-8 text-gray-600 text-sm">Chưa có checklist.</div>
-          ) : totalLearners === 0 ? (
-            <div className="text-center py-8 text-gray-600 text-sm">Chưa có thành viên nào đang/đã học môn này.</div>
-          ) : (
-            tasks.map(t => {
-              const doneMembers = learners.filter(m => t.doneBy?.[m.id]);
-              const doneCount = doneMembers.length;
-              const pct = Math.round((doneCount / totalLearners) * 100);
-              return (
-                <div key={t.id} className="bg-[#111] p-3 rounded-xl border border-gray-800">
-                  <div className="flex justify-between items-start mb-2 gap-2">
-                    <span className="text-sm text-gray-300 font-medium leading-snug">{t.title}</span>
-                    <span className="text-xs font-bold shrink-0" style={{color:progressColor(pct)}}>{pct}%</span>
-                  </div>
-                  <ProgressBar value={pct} height={4} />
-                  <div className="mt-3 flex items-center justify-between">
-                    <span className="text-[10px] text-gray-500">{doneCount}/{totalLearners} đã hoàn thành</span>
-                    <div className="flex -space-x-1.5">
-                      {doneMembers.slice(0, 7).map(m => (
-                        <div key={m.id} title={m.fullName} className="relative">
-                          <UserAvatar user={m} size={20} className="border-2 border-[#111]" />
-                        </div>
-                      ))}
-                      {doneMembers.length > 7 && (
-                        <div className="w-5 h-5 rounded-full bg-gray-800 border-2 border-[#111] flex items-center justify-center text-[8px] font-bold text-gray-400">
-                          +{doneMembers.length - 7}
-                        </div>
-                      )}
-                    </div>
+      <div className="space-y-3">
+        {tasks.length === 0 ? (
+          <div className="text-center py-8 text-[var(--text-secondary)] text-sm">Chưa có checklist.</div>
+        ) : totalLearners === 0 ? (
+          <div className="text-center py-8 text-[var(--text-secondary)] text-sm">Chưa có thành viên nào đang/đã học môn này.</div>
+        ) : (
+          tasks.map(t => {
+            const doneMembers = learners.filter(m => t.doneBy?.[m.id]);
+            const doneCount = doneMembers.length;
+            const pct = Math.round((doneCount / totalLearners) * 100);
+            return (
+              <div key={t.id} className="bg-[var(--bg-subtle)] p-3 rounded-xl border border-[var(--border-default)]">
+                <div className="flex justify-between items-start mb-2 gap-2">
+                  <span className="text-sm text-[var(--text-primary)] font-medium leading-snug">{t.title}</span>
+                  <span className="text-xs font-bold shrink-0" style={{color:progressColor(pct)}}>{pct}%</span>
+                </div>
+                <ProgressBar value={pct} height={4} />
+                <div className="mt-3 flex items-center justify-between">
+                  <span className="text-[10px] text-[var(--text-secondary)]">{doneCount}/{totalLearners} đã hoàn thành</span>
+                  <div className="flex -space-x-1.5">
+                    {doneMembers.slice(0, 7).map(m => (
+                      <div key={m.id} title={m.fullName} className="relative">
+                        <UserAvatar user={m} size={20} className="border-2 border-[var(--bg-surface)]" />
+                      </div>
+                    ))}
+                    {doneMembers.length > 7 && (
+                      <div className="w-5 h-5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-default)] flex items-center justify-center text-[8px] font-bold text-[var(--text-secondary)]">
+                        +{doneMembers.length - 7}
+                      </div>
+                    )}
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </GlassDialog>
   );
 }
 
@@ -205,16 +168,19 @@ function AddDocModal({ subject, onClose, onAdd }) {
   const handleAdd = async () => {
     let finalUrl = form.url.trim();
     if (selectedFile) {
+      const check = validateUploadFile(selectedFile);
+      if (!check.ok) return toast(check.error, 'error');
       setIsUploading(true);
       try {
         const token = await requireGoogleAuth();
         if (!token) return setIsUploading(false);
+        const driveOpts = { makePublic: !form.private };
         try {
-          finalUrl = await uploadToDrive(token, selectedFile, `2X18_${subject.code}`, message => toast(message, 'error'));
+          finalUrl = await uploadToDrive(token, selectedFile, `2X18_${subject.code}`, message => toast(message, 'info'), driveOpts);
         } catch (uploadErr) {
           if (uploadErr.message === 'EXPIRED_TOKEN') {
             const newToken = await requireGoogleAuth(true);
-            if (newToken) finalUrl = await uploadToDrive(newToken, selectedFile, `2X18_${subject.code}`, message => toast(message, 'error'));
+            if (newToken) finalUrl = await uploadToDrive(newToken, selectedFile, `2X18_${subject.code}`, message => toast(message, 'info'), driveOpts);
             else throw new Error('Phiên Google hết hạn. Vui lòng đăng nhập lại.');
           } else {
             throw uploadErr;
@@ -236,78 +202,79 @@ function AddDocModal({ subject, onClose, onAdd }) {
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" 
-      onClick={onClose}
-    >
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-sm shadow-2xl" 
-        onClick={e=>e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-          <h3 className="font-bold text-white text-sm">Thêm tài liệu · {subject?.code}</h3>
-          <button onClick={onClose} className="text-gray-500 hover:text-white"><X className="w-5 h-5"/></button>
-        </div>
-        <div className="px-5 py-4 space-y-3">
-          <div>
-            <label className="text-xs text-gray-500 font-medium block mb-1">Tên tài liệu *</label>
-            <input className="input-dark" placeholder="VD: Slide tuần 1–4..."
-              value={form.name} onChange={e=>setF('name',e.target.value)} autoFocus/>
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 font-medium flex items-center gap-1 mb-1">
-              Tài liệu đính kèm *
-            </label>
-            <div className="relative">
-              <input type="file" onChange={e => {
-                const file = e.target.files[0];
-                setSelectedFile(file);
-                setF('url', '');
-                if (file && !form.name.trim()) {
-                  const nameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
-                  setF('name', nameWithoutExt);
-                }
-              }}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" disabled={isUploading}/>
-              <div className={`w-full h-11 px-4 flex items-center border rounded-xl text-sm transition-all ${selectedFile ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-[#121212] border-gray-700 text-gray-500'}`}>
-                <span className="truncate">{selectedFile ? selectedFile.name : 'Chọn file từ máy tính...'}</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 my-2">
-              <div className="h-px bg-gray-800 flex-1"></div>
-              <span className="text-[10px] text-gray-500 font-bold uppercase">Hoặc dán link Drive</span>
-              <div className="h-px bg-gray-800 flex-1"></div>
-            </div>
-            <input className="input-dark" placeholder="https://drive.google.com/..." disabled={isUploading}
-              value={form.url} onChange={e=>{setF('url',e.target.value); setSelectedFile(null);}}/>
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 font-medium block mb-1">Loại</label>
-            <select className="input-dark" value={form.type} onChange={e=>setF('type',e.target.value)}>
-              {['Slide bài giảng','Bài tập','Đề thi','Tóm tắt lý thuyết','Giáo trình','Paper','Khác'].map(t=><option key={t}>{t}</option>)}
-            </select>
-          </div>
-          <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-400 mt-2">
-            <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={form.private}
-              onChange={e=>setF('private',e.target.checked)}/>
-            Chỉ thành viên nhóm phụ trách xem được
-          </label>
-        </div>
-        <div className="flex gap-3 px-5 py-4 border-t border-gray-800">
-          <button onClick={onClose} disabled={isUploading} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400 hover:bg-[#252525]">Hủy</button>
-          <button disabled={!valid || isUploading} onClick={handleAdd}
-            className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2">
+    <GlassDialog
+      open={true}
+      onClose={onClose}
+      title={`Thêm tài liệu · ${subject?.code || ''}`}
+      maxWidthClass="max-w-sm"
+      footer={
+        <div className="flex gap-3">
+          <button type="button" onClick={onClose} disabled={isUploading} className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]">Hủy</button>
+          <button type="button" disabled={!valid || isUploading} onClick={handleAdd}
+            className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2">
             {isUploading ? <><Clock className="w-4 h-4 animate-spin"/> Đang tải...</> : 'Thêm tài liệu'}
           </button>
         </div>
-      </motion.div>
-    </motion.div>
+      }
+    >
+      <div className="space-y-3">
+        <div>
+          <label className="text-xs text-[var(--text-secondary)] font-medium block mb-1">Tên tài liệu *</label>
+          <input className="input-dark" placeholder="VD: Slide tuần 1–4..."
+            value={form.name} onChange={e=>setF('name',e.target.value)} autoFocus/>
+        </div>
+        <div>
+          <label className="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-1 mb-1">
+            Tài liệu đính kèm *
+          </label>
+          <div className="relative">
+            <input type="file" accept={UPLOAD_ACCEPT_ATTR} onChange={e => {
+              const file = e.target.files[0];
+              if (!file) { setSelectedFile(null); return; }
+              const check = validateUploadFile(file);
+              if (!check.ok) {
+                e.target.value = '';
+                setSelectedFile(null);
+                return toast(check.error, 'error');
+              }
+              setSelectedFile(file);
+              setF('url', '');
+              if (!form.name.trim()) {
+                const nameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                setF('name', nameWithoutExt);
+              }
+            }}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" disabled={isUploading}/>
+            <div className={`w-full h-11 px-4 flex items-center border rounded-xl text-sm transition-all ${selectedFile ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-secondary)]'}`}>
+              <span className="truncate">{selectedFile ? selectedFile.name : 'Chọn file (≤ 25 MB)...'}</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 my-2">
+            <div className="h-px bg-[var(--border-default)] flex-1"></div>
+            <span className="text-[10px] text-[var(--text-secondary)] font-bold uppercase">Hoặc dán link Drive</span>
+            <div className="h-px bg-[var(--border-default)] flex-1"></div>
+          </div>
+          <input className="input-dark" placeholder="https://drive.google.com/..." disabled={isUploading}
+            value={form.url} onChange={e=>{setF('url',e.target.value); setSelectedFile(null);}}/>
+        </div>
+        <div>
+          <label className="text-xs text-[var(--text-secondary)] font-medium block mb-1">Loại</label>
+          <select className="input-dark" value={form.type} onChange={e=>setF('type',e.target.value)}>
+            {['Slide bài giảng','Bài tập','Đề thi','Tóm tắt lý thuyết','Giáo trình','Paper','Khác'].map(t=><option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <label className="flex items-center gap-2 cursor-pointer text-xs text-[var(--text-secondary)] pt-1">
+          <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={form.private}
+            onChange={e=>setF('private',e.target.checked)}/>
+          Tài liệu nội bộ (chỉ SME/Core thấy trong app)
+        </label>
+        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+          {form.private
+            ? 'Lưu ở nhánh nội bộ và KHÔNG bật chia sẻ công khai trên Google Drive — hãy cấp quyền theo email trong Drive nếu cần.'
+            : 'File tải lên Google Drive sẽ được bật chia sẻ nhanh bằng đường link (ai có link đều xem được).'}
+        </p>
+      </div>
+    </GlassDialog>
   );
 }
 
@@ -493,25 +460,26 @@ function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, do
           <ProgressBar value={progress}/>
         </div>
 
-        <div className="flex items-center justify-between mt-3">
+        {/* UI-06: flex-wrap + min-w-0 truncate so + Thêm tài liệu never clips on 360px */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
           {(grade?.status === 'Đã học' || grade?.status === 'Đạt') && !isCore ? (
             <div className="flex items-center gap-1.5 py-1 px-2.5 bg-green-500/10 border border-green-500/20 rounded-lg">
               <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
               <span className="text-[10px] font-black text-green-500 uppercase tracking-wider">Môn này đã xong!</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <UserAvatar user={smeMember} size={24} />
               {isCore ? (
-                <select value={smeMember?.fullName || sme || ''} onChange={e=>onChangeSme(sub.id,e.target.value)} className="text-xs bg-[#252525] text-white border border-gray-700 rounded-lg px-2 py-1 outline-none">
+                <select value={smeMember?.id || sme || ''} onChange={e=>onChangeSme(sub.id,e.target.value)} className="min-w-0 flex-1 max-w-full truncate text-xs bg-[#252525] text-white border border-gray-700 rounded-lg px-2 py-1 outline-none">
                   <option value="">-- Chọn SME --</option>
-                  {members.map(m=><option key={m.id} value={m.fullName}>{m.fullName}</option>)}
+                  {members.map(m=><option key={m.id} value={m.id}>{m.fullName}</option>)}
                 </select>
-              ) : <span className="text-xs text-gray-400">{smeMember?.fullName || sme || 'Chưa có SME'}</span>}
+              ) : <span className="text-xs text-gray-400 truncate">{smeMember?.fullName || sme || 'Chưa có SME'}</span>}
             </div>
           )}
           {(isActiveSme || isCore) && (
-            <button onClick={()=>onUpload(sub)} className="flex items-center gap-1 text-[10px] font-bold text-blue-400 bg-blue-500/10 border border-blue-500/20 px-2 py-1 rounded-lg">
+            <button type="button" onClick={()=>onUpload(sub)} className="flex items-center gap-1 text-[10px] font-bold text-blue-400 bg-blue-500/10 border border-blue-500/20 px-2.5 py-1.5 rounded-lg shrink-0 whitespace-nowrap">
               <Plus className="w-3 h-3"/> Thêm tài liệu
             </button>
           )}
@@ -666,7 +634,10 @@ function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, do
 }
 
 export default function Subjects() {
-  const { currentUser, isCore, setSme, addDoc, rateDoc, grades, myGrades } = useApp();
+  const { currentUser, isCore, setSme, addDoc, rateDoc, grades, myGrades, ensureAllGradesLoaded } = useApp();
+  useEffect(() => {
+    if (isCore) ensureAllGradesLoaded?.();
+  }, [isCore, ensureAllGradesLoaded]);
   const { data: smeMap = {} } = useSmeMap();
   const { data: docs = {} } = useDocs();
   const { data: members = [] } = useMembers();
@@ -709,7 +680,7 @@ export default function Subjects() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 bg-[#1a1a1a] border border-dashed border-gray-800 rounded-2xl text-center px-4">
             <BookOpen className="w-10 h-10 text-gray-700 mb-3"/>

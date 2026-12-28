@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { User, BookOpen, Users, CheckCircle2, AlertTriangle, Edit3, X, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
-import { roleLabel, getInitials } from '../utils/stringUtils';
+import { roleLabel, getInitials, safeExternalUrl } from '../utils/stringUtils';
 import { useLocation } from 'react-router-dom';
 import { ProfileForm } from '../components/profile/ProfileForm';
 import { GradesTable } from '../components/profile/GradesTable';
@@ -52,8 +52,8 @@ function ProfileInner({ initialTab }: { initialTab: string }) {
     <div className="h-full overflow-y-auto custom-scrollbar">
       <div className="px-6 pt-6 pb-4 border-b border-gray-800/60 bg-[#121212] sticky top-0 z-20">
         <div className="flex items-center gap-4 mb-4">
-          {currentUser?.avatarUrl
-            ? <img src={currentUser.avatarUrl} alt="" className="w-14 h-14 rounded-2xl object-cover border border-gray-700" />
+          {safeExternalUrl(currentUser?.avatarUrl)
+            ? <img src={safeExternalUrl(currentUser?.avatarUrl)!} alt="" className="w-14 h-14 rounded-2xl object-cover border border-gray-700" />
             : <div className="w-14 h-14 bg-blue-600/20 border border-blue-500/30 rounded-2xl flex items-center justify-center text-blue-400 font-bold text-lg">
               {initials}
             </div>
@@ -114,7 +114,7 @@ function ProfileInner({ initialTab }: { initialTab: string }) {
         </div>
       </div>
 
-      <div className="p-6">
+      <div className="p-4 sm:p-6 pb-32 lg:pb-10">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}

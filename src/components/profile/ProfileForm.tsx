@@ -1,15 +1,15 @@
-// @ts-nocheck
 import React from 'react';
 import { User, Calendar, CreditCard, Phone, MapPin, Lock } from 'lucide-react';
 import { Field } from '../ui/Field';
 import { Section } from '../ui/Section';
 import { ProfileCompletionBanner } from './ProfileCompletionBanner';
-import { roleLabel, getInitials } from '../../utils/stringUtils';
+import { roleLabel, getInitials, safeExternalUrl } from '../../utils/stringUtils';
 import { GENDERS, ETHNICITIES, BLOOD_TYPES, PROVINCES } from '../../constants/profileConstants';
 
-export function ProfileForm({ profile, setProfile, isEditing, isSuperAdmin, isOwnProfile, onStartEdit }) {
+export function ProfileForm({ profile, setProfile, isEditing, isSuperAdmin, isOwnProfile, onStartEdit = undefined }) {
   const rl = roleLabel(profile.role);
   const loginEmail = profile.email || '';
+  const safeAvatar = safeExternalUrl(profile.avatarUrl);
 
   return (
     <>
@@ -26,14 +26,14 @@ export function ProfileForm({ profile, setProfile, isEditing, isSuperAdmin, isOw
                 <input type="url" value={profile.avatarUrl || ''} onChange={e => setProfile(p => ({ ...p, avatarUrl: e.target.value }))}
                   placeholder="https://... (link ảnh trực tiếp)"
                   className="text-sm px-3 py-2 rounded-xl bg-[#252525] border border-gray-700 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 outline-none w-full" />
-                {profile.avatarUrl && (
-                  <img src={profile.avatarUrl} alt="preview"
+                {safeAvatar && (
+                  <img src={safeAvatar} alt="preview"
                     className="w-12 h-12 rounded-xl object-cover border border-gray-700"
-                    onError={e => { e.target.style.display = 'none'; }} />
+                    onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
                 )}
               </>
-            ) : profile.avatarUrl ? (
-              <img src={profile.avatarUrl} alt="" className="w-12 h-12 rounded-xl object-cover border border-gray-700" />
+            ) : safeAvatar ? (
+              <img src={safeAvatar} alt="" className="w-12 h-12 rounded-xl object-cover border border-gray-700" />
             ) : (
               <div className="w-12 h-12 bg-blue-600/20 border border-blue-500/30 rounded-xl flex items-center justify-center text-blue-400 font-bold text-sm">
                 {getInitials(profile.fullName)}

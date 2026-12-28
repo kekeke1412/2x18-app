@@ -10,34 +10,41 @@ import {
   Tooltip,
 } from 'recharts';
 import { subjectDatabase, calculateHe10, getHe4 } from '../../data';
+import { clampScore } from '../../utils/gradeUtils';
 
 const GOOGLE_COLORS = ['#4285F4', '#34A853', '#FBBC05', '#EA4335'];
 const SHAPE_MARKERS = ['●', '▲', '■', '◆'];
 
+/**
+ * Pure helper computing credit-weighted GPA per subject category (LOG-10).
+ */
+export function computeCategoryWeightedGPA(myGrades: Record<string, any> = {}) {
+  const typeMap: Record<string, { weightedPts: number; credits: number }> = {};
+  subjectDatabase.forEach(sub => {
+    const g = myGrades?.[sub.id];
+    if (!g || g.status !== 'Đã học' || sub.excludeCPA) return;
+    const h10 = calculateHe10(clampScore(g.cc), clampScore(g.gk), clampScore(g.ck));
+    if (h10 === null) return;
+    const h4 = getHe4(h10);
+    const credits = Number(sub.credits) || 0;
+    if (credits <= 0) return;
+    const type = sub.type || 'Khác';
+    if (!typeMap[type]) typeMap[type] = { weightedPts: 0, credits: 0 };
+    typeMap[type].weightedPts += h4 * credits;
+    typeMap[type].credits += credits;
+  });
+  return Object.entries(typeMap)
+    .filter(([, v]) => v.credits > 0)
+    .map(([label, v]) => ({
+      label,
+      shortLabel: label.length > 14 ? `${label.slice(0, 13)}…` : label,
+      value: Number((Math.round((v.weightedPts / v.credits + Number.EPSILON) * 100) / 100).toFixed(2)),
+      max: 4.0,
+    }));
+}
+
 export function RadarChartCard({ myGrades }: any) {
-  const axes = useMemo(() => {
-    const typeMap: Record<string, { sum: number; count: number }> = {};
-    subjectDatabase.forEach(sub => {
-      const g = myGrades[sub.id];
-      if (!g || g.status !== 'Đã học' || sub.excludeCPA) return;
-      const h10 = calculateHe10(parseFloat(g.cc), parseFloat(g.gk), parseFloat(g.ck));
-      if (h10 === null) return;
-      const h4 = getHe4(h10);
-      if (h4 < 1.0) return;
-      const type = sub.type || 'Khác';
-      if (!typeMap[type]) typeMap[type] = { sum: 0, count: 0 };
-      typeMap[type].sum += h4;
-      typeMap[type].count++;
-    });
-    return Object.entries(typeMap)
-      .filter(([, v]) => v.count > 0)
-      .map(([label, v]) => ({
-        label,
-        shortLabel: label.length > 14 ? `${label.slice(0, 13)}…` : label,
-        value: Number((Math.round((v.sum / v.count + Number.EPSILON) * 100) / 100).toFixed(2)),
-        max: 4.0,
-      }));
-  }, [myGrades]);
+  const axes = useMemo(() => computeCategoryWeightedGPA(myGrades), [myGrades]);
 
   if (axes.length < 3) {
     return (

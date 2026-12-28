@@ -1,4 +1,3 @@
-// @ts-nocheck
 // src/pages/Notifications.jsx
 import React, { useState } from 'react';
 import {
@@ -9,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNotifications } from '../hooks/useDomainQueries';
-import { showNotification } from '../services/notificationService';
+import { showNotification, requestNotificationPermission } from '../services/notificationService';
 
 const typeIcon = {
   task:     { icon: Clipboard,  color: 'text-red-400',    bg: 'bg-red-500/10',    label: 'Task'       },
@@ -20,6 +19,7 @@ const typeIcon = {
   member:   { icon: Users,      color: 'text-yellow-400', bg: 'bg-yellow-500/10', label: 'Thành viên' },
   subject:  { icon: BookOpen,   color: 'text-cyan-400',   bg: 'bg-cyan-500/10',   label: 'Môn học'    },
   roadmap:  { icon: Map,        color: 'text-orange-400', bg: 'bg-orange-500/10', label: 'Lộ trình'   },
+  report:   { icon: FileText,   color: 'text-teal-400',   bg: 'bg-teal-500/10',   label: 'Báo cáo'    },
 };
 
 function timeAgo(iso) {
@@ -40,7 +40,7 @@ function NotifPermissionBanner() {
   
     const request = async () => {
       if (!('Notification' in window)) return;
-      const r = await window.Notification.requestPermission();
+      const r = await requestNotificationPermission();
       setPermission(r);
       if (r === 'granted') {
         await showNotification('2X18 — Đã bật thông báo!', 'Bạn sẽ nhận thông báo khi ứng dụng đang mở.');
@@ -84,6 +84,8 @@ export default function Notifications() {
   const unreadCount = notifications.filter(n => !n.read).length;
   const navigate = useNavigate();
   const [filter, setFilter] = useState('all');
+  const [pagination, setPagination] = useState({ key: 'all', count: 25 });
+  const visibleCount = pagination.key === filter ? pagination.count : 25;
 
   const handleClick = (n) => {
     markNotif(n.id);
@@ -93,11 +95,12 @@ export default function Notifications() {
   const typeFilters = [
     ['all','Tất cả'], ['unread','Chưa đọc'],
     ['task','Task'], ['vote','Bình chọn'],
-    ['calendar','Lịch họp'], ['sme','Tài liệu'], ['member','Thành viên'],
+    ['calendar','Lịch họp'], ['sme','Tài liệu'], ['report','Báo cáo'], ['member','Thành viên'],
   ];
   const filtered = filter === 'all' ? notifications
     : filter === 'unread' ? notifications.filter(n => !n.read)
     : notifications.filter(n => n.type === filter);
+  const visibleNotifs = filtered.slice(0, visibleCount);
 
   return (
     <motion.div 
@@ -142,7 +145,7 @@ export default function Notifications() {
 
       <NotifPermissionBanner/>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar">
+      <div className="flex-1 overflow-y-auto custom-scrollbar pb-28 lg:pb-6">
         <AnimatePresence mode="popLayout">
           {filtered.length === 0 ? (
             <motion.div 
@@ -167,7 +170,7 @@ export default function Notifications() {
               }}
               className="divide-y divide-gray-800/40"
             >
-              {filtered.map(n => {
+              {visibleNotifs.map(n => {
                 const ti = typeIcon[n.type] || typeIcon.system;
                 const Icon = ti.icon;
                 return (
@@ -202,6 +205,17 @@ export default function Notifications() {
                   </motion.div>
                 );
               })}
+              {filtered.length > visibleCount && (
+                <div className="flex justify-center py-4">
+                  <button
+                    type="button"
+                    onClick={() => setPagination({ key: filter, count: visibleCount + 25 })}
+                    className="px-4 py-2 bg-[#1a1a1a] hover:bg-[#252525] border border-gray-800 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                  >
+                    Xem thêm ({filtered.length - visibleCount} thông báo)
+                  </button>
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

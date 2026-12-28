@@ -148,7 +148,7 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
                       type="button"
                       onClick={() => commit(sem)}
                       aria-label="Lưu tên học kỳ"
-                      className="p-1 text-[#34A853] hover:opacity-80"
+                      className="min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-[var(--semantic-green-text)] hover:bg-[var(--bg-surface)]"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -156,7 +156,7 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
                       type="button"
                       onClick={() => setEditing(null)}
                       aria-label="Hủy đổi tên"
-                      className="p-1 text-[var(--text-secondary)] hover:text-[#EA4335]"
+                      className="min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--semantic-red-text)] hover:bg-[var(--bg-surface)]"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -168,14 +168,14 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
                       setEditing(sem);
                       setDraft(semesterNames[sem] || `Học kỳ ${sem}`);
                     }}
-                    className="group flex items-center gap-1.5 text-left"
+                    className="group flex items-center gap-1.5 text-left min-h-[32px] py-1"
                     title="Nhấn để đổi tên học kỳ"
                   >
                     <span className="text-xs font-semibold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
                       {semesterNames[sem] || `Học kỳ ${sem}`}:
                     </span>
-                    <span className="text-xs font-extrabold text-[#4285F4] tabular-nums">{gpa}</span>
-                    <Edit3 className="w-3 h-3 text-[var(--text-muted)] opacity-60 group-hover:opacity-100 group-hover:text-[#4285F4] transition-all" />
+                    <span className="text-xs font-extrabold text-[var(--semantic-blue-text)] tabular-nums">{gpa}</span>
+                    <Edit3 className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-75 group-hover:opacity-100 group-hover:text-[var(--semantic-blue-text)] transition-all" />
                   </button>
                 )}
               </div>

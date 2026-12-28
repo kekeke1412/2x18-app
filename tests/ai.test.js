@@ -9,7 +9,7 @@ import { computeCPA } from '../src/utils/dashboardUtils.ts';
 
 const valid = { type: 'research', confidence: 0, tags: ['ALD', 'ALD'], reason: 'Mô tả thí nghiệm' };
 function response() { return { statusCode: 200, headers: {}, setHeader(key, value) { this.headers[key] = value; }, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
-const body = { systemPrompt: 'Return JSON', userPrompt: 'Phân loại báo cáo', responseMimeType: 'application/json' };
+const body = { taskType: 'classify_report', userPrompt: 'Phân loại báo cáo' };
 const okFetch = () => Promise.resolve({ ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(valid) } }] }) });
 
 it('validates AI output and preserves zero confidence', () => {
@@ -135,9 +135,8 @@ it('streams SSE deltas and collapsible reasoning chunks when stream: true is req
     {
       method: 'POST',
       body: {
-        systemPrompt: '2X18 Copilot',
+        taskType: 'chat',
         userPrompt: 'Chào bạn',
-        responseMimeType: 'text/plain',
         model: 'deepseek-reasoner',
         stream: true,
       },

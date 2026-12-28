@@ -9,14 +9,17 @@
 
 /* ── Root Design Tokens: Google Color Palette + Apple Liquid Glass ── */
 :root {
-  /* Google Brand 4-Color System */
-  --google-blue: #4285F4;
-  --google-blue-hover: #3367D6;
-  --google-red: #EA4335;
-  --google-red-hover: #D93025;
+  /* Google Brand 4-Color System — WCAG AA (>= 4.5:1 with white text on primary fill) */
+  --google-blue: #1A73E8;
+  --google-blue-hover: #1557B0;
+  --google-red: #D93025;
+  --google-red-hover: #B31412;
   --google-yellow: #FBBC05;
-  --google-green: #34A853;
-  --google-green-hover: #2E8B47;
+  --google-green: #1E8E3E;
+  --google-green-hover: #137333;
+
+  /* Responsive touch target token (WCAG 2.5.8 AA >= 24px, 2.5.5 touch >= 44px) */
+  --target-size: 28px;
 
   /* Light & Dark raw tokens (for fallback before light-dark()) */
   --bg-canvas-light: #F8F9FA;
@@ -68,6 +71,8 @@
   --semantic-red-text-dark: #F28B82;
   --semantic-yellow-text-light: #5F4300;
   --semantic-yellow-text-dark: #FDD663;
+  --semantic-cyan-text-light: #0E7490;
+  --semantic-cyan-text-dark: #22D3EE;
 
   --scrollbar-thumb-light: #80868B;
   --scrollbar-thumb-dark: #5F6368;
@@ -92,6 +97,7 @@
   --semantic-green-text: var(--semantic-green-text-light);
   --semantic-red-text: var(--semantic-red-text-light);
   --semantic-yellow-text: var(--semantic-yellow-text-light);
+  --semantic-cyan-text: var(--semantic-cyan-text-light);
   --color-scrollbar-thumb: var(--scrollbar-thumb-light);
   --color-scrollbar-track: var(--scrollbar-track-light);
 
@@ -114,6 +120,7 @@
     --semantic-green-text: var(--semantic-green-text-dark);
     --semantic-red-text: var(--semantic-red-text-dark);
     --semantic-yellow-text: var(--semantic-yellow-text-dark);
+    --semantic-cyan-text: var(--semantic-cyan-text-dark);
     --color-scrollbar-thumb: var(--scrollbar-thumb-dark);
     --color-scrollbar-track: var(--scrollbar-track-dark);
   }
@@ -137,6 +144,7 @@
     --semantic-green-text: light-dark(var(--semantic-green-text-light), var(--semantic-green-text-dark));
     --semantic-red-text: light-dark(var(--semantic-red-text-light), var(--semantic-red-text-dark));
     --semantic-yellow-text: light-dark(var(--semantic-yellow-text-light), var(--semantic-yellow-text-dark));
+    --semantic-cyan-text: light-dark(var(--semantic-cyan-text-light), var(--semantic-cyan-text-dark));
     --color-scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
     --color-scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
   }
@@ -174,6 +182,7 @@
   --semantic-green-text: var(--semantic-green-text-light);
   --semantic-red-text: var(--semantic-red-text-light);
   --semantic-yellow-text: var(--semantic-yellow-text-light);
+  --semantic-cyan-text: var(--semantic-cyan-text-light);
 }
 
 :root[data-theme="dark"] {
@@ -195,6 +204,13 @@
   --semantic-green-text: var(--semantic-green-text-dark);
   --semantic-red-text: var(--semantic-red-text-dark);
   --semantic-yellow-text: var(--semantic-yellow-text-dark);
+  --semantic-cyan-text: var(--semantic-cyan-text-dark);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 /* ── Typography & Viewport Foundation ── */
@@ -203,6 +219,7 @@ html {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, system-ui, sans-serif;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+  scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -213,7 +230,18 @@ body {
   letter-spacing: -0.008em;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+  overflow-wrap: break-word;
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Guarantee minimum interactive hit targets (UI-11 — WCAG 2.5.8 / 2.5.5) */
+:where(button, select, [role="button"]) {
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+}
+
+.custom-scrollbar {
+  scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 .tabular-nums {
@@ -330,10 +358,6 @@ progress.progress-ring::-webkit-progress-value {
   background: none;
 }
 progress.progress-ring::-moz-progress-bar {
-  display: none;
-  background: none;
-}
-progress.progress-ring::slider-fill {
   display: none;
   background: none;
 }
@@ -795,14 +819,26 @@ select:user-invalid {
   border-color: var(--border-default);
 }
 
-/* Harmonize primary action blues with Google Blue (#4285F4) */
+/* Harmonize primary action blues with WCAG AA Google Blue (#1A73E8) */
 .bg-blue-600 { background-color: var(--google-blue); }
 .hover\:bg-blue-500:hover,
 .hover\:bg-blue-700:hover { background-color: var(--google-blue-hover); }
 
-/* Ensure WCAG AA Contrast in Light Mode on Legacy Text Classes */
+/* Ensure dark-surface subtle labels meet WCAG AA >= 4.5:1 */
+:root[data-theme="dark"] .text-gray-600,
+:root[data-theme="dark"] .text-gray-700 {
+  color: var(--text-muted-dark);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .text-gray-600,
+  :root:not([data-theme="light"]) .text-gray-700 {
+    color: var(--text-muted-dark);
+  }
+}
+
+/* Ensure WCAG AA Contrast in Light Mode on Legacy Text Classes (UI-08 & UI-09) */
 :root[data-theme="light"] {
-  .text-white:not(button):not(a[class*="bg-"]):not(span[class*="bg-"]):not(div[class*="bg-blue-"]):not(div[class*="bg-red-"]):not(div[class*="bg-green-"]):not(div[class*="bg-emerald-"]):not(div[class*="bg-purple-"]):not(div[class*="bg-indigo-"]):not(div[class*="from-"]),
+  .text-white:not(button):not(.chat-bubble-user):not(.chat-bubble-user *):not([class*="bg-[#1A73E8]"]):not([class*="bg-[#4285F4]"]):not(a[class*="bg-"]):not(span[class*="bg-"]):not(div[class*="bg-blue-"]):not(div[class*="bg-red-"]):not(div[class*="bg-green-"]):not(div[class*="bg-emerald-"]):not(div[class*="bg-purple-"]):not(div[class*="bg-indigo-"]):not(div[class*="from-"]),
   .text-gray-100,
   .text-gray-200 {
     color: var(--text-primary-light);
@@ -825,6 +861,10 @@ select:user-invalid {
   .text-rose-400 {
     color: var(--semantic-red-text-light);
   }
+  .text-cyan-400,
+  .text-cyan-300 {
+    color: var(--semantic-cyan-text-light);
+  }
   /* CRITICAL: Never allow yellow text on light surfaces; use high-contrast dark amber (#5F4300) for text while keeping icons golden */
   .text-yellow-400:not(svg),
   .text-yellow-300:not(svg),
@@ -836,7 +876,7 @@ select:user-invalid {
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    .text-white:not(button):not(a[class*="bg-"]):not(span[class*="bg-"]):not(div[class*="bg-blue-"]):not(div[class*="bg-red-"]):not(div[class*="bg-green-"]):not(div[class*="bg-emerald-"]):not(div[class*="bg-purple-"]):not(div[class*="bg-indigo-"]):not(div[class*="from-"]),
+    .text-white:not(button):not(.chat-bubble-user):not(.chat-bubble-user *):not([class*="bg-[#1A73E8]"]):not([class*="bg-[#4285F4]"]):not(a[class*="bg-"]):not(span[class*="bg-"]):not(div[class*="bg-blue-"]):not(div[class*="bg-red-"]):not(div[class*="bg-green-"]):not(div[class*="bg-emerald-"]):not(div[class*="bg-purple-"]):not(div[class*="bg-indigo-"]):not(div[class*="from-"]),
     .text-gray-100,
     .text-gray-200 {
       color: var(--text-primary-light);
@@ -858,6 +898,10 @@ select:user-invalid {
     .text-red-400,
     .text-rose-400 {
       color: var(--semantic-red-text-light);
+    }
+    .text-cyan-400,
+    .text-cyan-300 {
+      color: var(--semantic-cyan-text-light);
     }
     .text-yellow-400:not(svg),
     .text-yellow-300:not(svg),

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
@@ -11,7 +10,9 @@ import { classifyReport, groupReportsByTopic } from '../services/aiService';
 import { useReports } from '../hooks/useDomainQueries';
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from '../components/UserAvatar';
+import GlassDialog from '../components/ui/GlassDialog';
 import { safeDocumentUrl } from '../services/reportClassification.js';
+import { UPLOAD_ACCEPT_ATTR, validateUploadFile } from '../utils/fileValidation';
 
 // ── Huy hiệu trạng thái ──────────────────────────────────────────────────────
 function StatusBadge({ status, isOwn }) {
@@ -273,9 +274,12 @@ export default function Reports() {
   const [showModal, setShowModal]         = useState(false);
   const [search, setSearch]               = useState('');
   const [viewFilter, setViewFilter]       = useState('all'); // 'all' | 'pending' | 'approved'
+  const reportPageKey = `${activeTab}|${search}|${viewFilter}`;
+  const [pagination, setPagination]       = useState({ key: reportPageKey, count: 25 });
+  const visibleCount = pagination.key === reportPageKey ? pagination.count : 25;
   
   // Add modal state
-  const [form, setForm]                   = useState({ title: '', link: '', type: 'event', tags: [] });
+  const [form, setForm]                   = useState<any>({ title: '', link: '', type: 'event', tags: [], description: '' });
   const [selectedFile, setSelectedFile]   = useState(null);
   const [isUploading, setIsUploading]     = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -285,7 +289,7 @@ export default function Reports() {
 
   // Edit modal state
   const [editingReport, setEditingReport]       = useState(null);
-  const [editForm, setEditForm]                 = useState({ title: '', link: '', type: 'event', tags: [] });
+  const [editForm, setEditForm]                 = useState<any>({ title: '', link: '', type: 'event', tags: [], description: '' });
   const [editErr, setEditErr]                   = useState('');
   const [isEditClassifying, setIsEditClassifying] = useState(false);
   const [editAiSuggestion, setEditAiSuggestion] = useState(null);
@@ -374,6 +378,8 @@ export default function Reports() {
     let finalLink = form.link.trim();
 
     if (selectedFile) {
+      const check = validateUploadFile(selectedFile);
+      if (!check.ok) return setErr(check.error);
       setIsUploading(true);
       try {
         const token = await requireGoogleAuth();
@@ -613,7 +619,7 @@ export default function Reports() {
       </div>
 
       {/* ── Content ── */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6 fade-in-up">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6 fade-in-up">
         <div className="max-w-6xl mx-auto space-y-8">
 
           {/* ── Phần: Tài liệu chờ duyệt của TÔI (member thấy) ── */}
@@ -831,13 +837,26 @@ export default function Reports() {
                 </div>
               ) : (
                 /* Hiển thị danh sách thông thường theo thời gian */
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  <AnimatePresence mode="popLayout">
-                    {approved.map((r) => (
-                      <ReportCard key={r.id} r={r} {...cardProps} />
-                    ))}
-                  </AnimatePresence>
-                </div>
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <AnimatePresence mode="popLayout">
+                      {approved.slice(0, visibleCount).map((r) => (
+                        <ReportCard key={r.id} r={r} {...cardProps} />
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                  {approved.length > visibleCount && (
+                    <div className="flex justify-center pt-5">
+                      <button
+                        type="button"
+                        onClick={() => setPagination({ key: reportPageKey, count: visibleCount + 25 })}
+                        className="px-4 py-2 bg-[#1a1a1a] hover:bg-[#252525] border border-gray-800 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                      >
+                        Xem thêm ({approved.length - visibleCount} tài liệu)
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           )}
@@ -845,349 +864,309 @@ export default function Reports() {
         </div>
       </div>
 
-      {/* ── Modal Thêm tài liệu ── */}
-      <AnimatePresence>
-        {showModal && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" 
-            onClick={() => setShowModal(false)}
-          >
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="w-full max-w-md bg-[#1a1a1a] border border-gray-800 rounded-2xl shadow-2xl flex flex-col" 
-              onClick={e => e.stopPropagation()}
-            >
-              
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-                <h3 className="font-bold text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-blue-500" /> Thêm tài liệu mới
-                </h3>
-                <button onClick={() => setShowModal(false)} className="text-gray-500 hover:text-white p-1 transition-colors btn-active">
-                  <X className="w-5 h-5" />
-                </button>
+      {/* ── Modal Thêm tài liệu via GlassDialog Top Layer (UI-02 & UI-10) ── */}
+      <GlassDialog
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        title="Thêm tài liệu mới"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={() => setShowModal(false)}
+              className="px-5 h-10 rounded-xl text-sm font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-default)] transition-colors btn-active">
+              Hủy
+            </button>
+            <button type="button" onClick={handleAdd} disabled={isUploading || isSaving}
+              className="px-6 h-10 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-sm font-bold transition-all flex items-center gap-2 btn-active shadow-lg shadow-blue-600/20">
+              {isUploading ? <><Clock className="w-4 h-4 animate-spin" /> Đang tải lên...</> : 'Đăng tài liệu'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {err && (
+            <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p>{err}</p>
+            </div>
+          )}
+
+          {!canModerate && (
+            <div className="flex items-start gap-2 p-3 bg-blue-500/5 border border-blue-500/15 rounded-xl">
+              <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Tài liệu sẽ vào trạng thái <strong className="text-amber-400">Chờ duyệt</strong>. Core Team sẽ kiểm tra và phê duyệt trước khi hiển thị công khai.
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Tên tài liệu <span className="text-red-500">*</span></label>
+              <span className="text-[10px] text-[var(--text-secondary)]">{form.title.length} ký tự</span>
+            </div>
+            <input
+              type="text" value={form.title} onChange={e => setForm({...form, title: e.target.value})}
+              placeholder="VD: Báo cáo seminar màng mỏng ALD..."
+              autoFocus
+              className="input-dark"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Tài liệu đính kèm <span className="text-red-500">*</span></label>
+            <div className="relative">
+              <input type="file" accept={UPLOAD_ACCEPT_ATTR} disabled={isUploading || isSaving}
+                onChange={e => {
+                  const file = e.target.files[0];
+                  if (!file) { setSelectedFile(null); return; }
+                  const check = validateUploadFile(file);
+                  if (!check.ok) {
+                    e.target.value = '';
+                    setSelectedFile(null);
+                    return setErr(check.error);
+                  }
+                  setErr('');
+                  setSelectedFile(file);
+                  setForm(f=>({...f, link: ''}));
+                  if (!form.title.trim()) {
+                    const nameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                    setForm(f=>({...f, title: nameWithoutExt}));
+                  }
+                }}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+              />
+              <div className={`w-full h-10 px-4 flex items-center border rounded-xl text-sm transition-all ${
+                selectedFile ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-secondary)]'
+              }`}>
+                <span className="truncate">{selectedFile ? selectedFile.name : 'Nhấn để chọn file (≤ 25 MB)...'}</span>
               </div>
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">Hỗ trợ PDF, Office, ảnh, TXT/MD/CSV (≤ 25 MB). File tải lên Drive sẽ được chia sẻ bằng đường link.</p>
 
-              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
-                {err && (
-                  <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <p>{err}</p>
-                  </div>
-                )}
+            <div className="flex items-center gap-2 my-1">
+              <div className="h-px bg-[var(--border-default)] flex-1" />
+              <span className="text-[10px] text-[var(--text-secondary)] font-bold uppercase">Hoặc dán link</span>
+              <div className="h-px bg-[var(--border-default)] flex-1" />
+            </div>
 
-                {!canModerate && (
-                  <div className="flex items-start gap-2 p-3 bg-blue-500/5 border border-blue-500/15 rounded-xl">
-                    <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                    <p className="text-xs text-gray-400 leading-relaxed">
-                      Tài liệu sẽ vào trạng thái <strong className="text-amber-400">Chờ duyệt</strong>. Core Team sẽ kiểm tra và phê duyệt trước khi hiển thị công khai.
-                    </p>
-                  </div>
-                )}
+            <input
+              type="url" value={form.link} disabled={isUploading || isSaving}
+              onChange={e => { setForm({...form, link: e.target.value}); setSelectedFile(null); }}
+              placeholder="https://docs.google.com/..."
+              className="input-dark"
+            />
+          </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Tên tài liệu <span className="text-red-500">*</span></label>
-                    <span className="text-[10px] text-gray-500">{form.title.length} ký tự</span>
-                  </div>
-                  <input
-                    type="text" value={form.title} onChange={e => setForm({...form, title: e.target.value})}
-                    placeholder="VD: Báo cáo seminar màng mỏng ALD..."
-                    className="w-full h-10 px-4 bg-[#121212] border border-gray-700 rounded-xl text-sm text-white placeholder:text-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Tài liệu đính kèm <span className="text-red-500">*</span></label>
-                  <div className="relative">
-                    <input type="file" disabled={isUploading || isSaving}
-                      onChange={e => {
-                        const file = e.target.files[0];
-                        setSelectedFile(file);
-                        setForm(f=>({...f, link: ''}));
-                        if (file && !form.title.trim()) {
-                          const nameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
-                          setForm(f=>({...f, title: nameWithoutExt}));
-                        }
-                      }}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                    />
-                    <div className={`w-full h-10 px-4 flex items-center border rounded-xl text-sm transition-all ${
-                      selectedFile ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-[#121212] border-gray-700 text-gray-500'
-                    }`}>
-                      <span className="truncate">{selectedFile ? selectedFile.name : 'Nhấn để chọn file...'}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 my-1">
-                    <div className="h-px bg-gray-800 flex-1" />
-                    <span className="text-[10px] text-gray-500 font-bold uppercase">Hoặc dán link</span>
-                    <div className="h-px bg-gray-800 flex-1" />
-                  </div>
-
-                  <input
-                    type="url" value={form.link} disabled={isUploading || isSaving}
-                    onChange={e => { setForm({...form, link: e.target.value}); setSelectedFile(null); }}
-                    placeholder="https://docs.google.com/..."
-                    className="w-full h-10 px-4 bg-[#121212] border border-gray-700 rounded-xl text-sm text-white placeholder:text-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-                  />
-                </div>
-
-                {/* Phân loại & AI Button */}
-                <div className="space-y-1.5">
-                  <label htmlFor="report-description" className="text-xs font-bold text-gray-400">Mô tả hoặc trích đoạn cho DeepSeek</label>
-                  <textarea id="report-description" maxLength={6000} value={form.description || ''} onChange={e => setForm({ ...form, description: e.target.value })} rows={3} className="w-full rounded-xl border border-gray-700 bg-[#121212] p-3 text-sm text-white" placeholder="Tóm tắt nội dung để AI phân loại chính xác hơn…" />
-                  <p className="text-xs text-gray-500">AI dùng tiêu đề và mô tả bạn nhập; không đọc nội dung file từ đường dẫn. Nội dung này sẽ được gửi tới DeepSeek khi bấm phân loại.</p>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Phân loại danh mục</label>
-                    <button
-                      type="button"
-                      onClick={handleAiClassifyAdd}
-                      disabled={isAddClassifying || !form.title.trim()}
-                      className="text-[11px] font-bold text-purple-400 hover:text-purple-300 disabled:opacity-40 flex items-center gap-1 transition-colors px-2 py-0.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20"
-                    >
-                      {isAddClassifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                      AI Tự động phân loại
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { id: 'event',    label: 'Sự kiện' },
-                      { id: 'research', label: 'Nghiên cứu' },
-                      { id: 'book',     label: 'Sách' },
-                    ].map(t => (
-                      <button key={t.id} type="button" onClick={() => setForm({...form, type: t.id})}
-                        className={`h-10 rounded-xl text-sm font-semibold transition-all border btn-active ${
-                          form.type === t.id
-                            ? 'bg-blue-600/20 border-blue-500 text-blue-400'
-                            : 'bg-[#121212] border-gray-700 text-gray-400 hover:border-gray-600'
-                        }`}>
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* AI Suggestion preview */}
-                {addAiSuggestion && (
-                  <div className="p-3 bg-purple-950/30 border border-purple-500/30 rounded-xl space-y-1.5 animate-fadeIn">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-purple-300 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-purple-400" /> AI Đề xuất: <span className="text-white underline">{addAiSuggestion.typeName}</span>
-                      </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">
-                        {addAiSuggestion.confidence}% tin cậy
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-gray-300 leading-snug">{addAiSuggestion.reason}</p>
-                    {addAiSuggestion.suggestedTitle && addAiSuggestion.suggestedTitle !== form.title && (
-                      <button
-                        type="button"
-                        onClick={() => setForm(f => ({ ...f, title: addAiSuggestion.suggestedTitle }))}
-                        className="text-[11px] text-blue-400 hover:text-blue-300 underline font-medium flex items-center gap-1 mt-1 text-left"
-                      >
-                        Áp dụng tên gợi ý chuẩn hóa: "{addAiSuggestion.suggestedTitle}"
-                      </button>
-                    )}
-                    {addAiSuggestion.tags && addAiSuggestion.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {addAiSuggestion.tags.map((t, idx) => (
-                          <span key={idx} className="text-[9px] px-1.5 py-0.5 rounded bg-[#1a1a1a] text-purple-300 border border-purple-500/20">
-                            #{t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-              </div>
-
-              <div className="p-5 border-t border-gray-800 bg-[#121212] rounded-b-2xl flex justify-end gap-3">
-                <button onClick={() => setShowModal(false)}
-                  className="px-5 h-10 rounded-xl text-sm font-bold text-gray-400 hover:text-white hover:bg-gray-800 transition-colors btn-active">
-                  Hủy
+          <div className="space-y-1.5">
+            <label htmlFor="report-description" className="text-xs font-bold text-[var(--text-secondary)]">Mô tả hoặc trích đoạn cho DeepSeek</label>
+            <textarea id="report-description" maxLength={6000} value={form.description || ''} onChange={e => setForm({ ...form, description: e.target.value })} rows={3} className="input-dark" placeholder="Tóm tắt nội dung để AI phân loại chính xác hơn…" />
+            <p className="text-xs text-[var(--text-secondary)]">AI dùng tiêu đề và mô tả bạn nhập; không đọc nội dung file từ đường dẫn. Nội dung này sẽ được gửi tới DeepSeek khi bấm phân loại.</p>
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Phân loại danh mục</label>
+              <button
+                type="button"
+                onClick={handleAiClassifyAdd}
+                disabled={isAddClassifying || !form.title.trim()}
+                className="text-[11px] font-bold text-purple-400 hover:text-purple-300 disabled:opacity-40 flex items-center gap-1 transition-colors px-2 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20"
+              >
+                {isAddClassifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                AI Tự động phân loại
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'event',    label: 'Sự kiện' },
+                { id: 'research', label: 'Nghiên cứu' },
+                { id: 'book',     label: 'Sách' },
+              ].map(t => (
+                <button key={t.id} type="button" onClick={() => setForm({...form, type: t.id})}
+                  className={`h-10 rounded-xl text-sm font-semibold transition-all border btn-active ${
+                    form.type === t.id
+                      ? 'bg-blue-600/20 border-blue-500 text-blue-400'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                  }`}>
+                  {t.label}
                 </button>
-                <button onClick={handleAdd} disabled={isUploading || isSaving}
-                  className="px-6 h-10 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-sm font-bold transition-all flex items-center gap-2 btn-active shadow-lg shadow-blue-600/20">
-                  {isUploading ? <><Clock className="w-4 h-4 animate-spin" /> Đang tải lên...</> : 'Đăng tài liệu'}
-                </button>
+              ))}
+            </div>
+          </div>
+
+          {addAiSuggestion && (
+            <div className="p-3 bg-purple-950/30 border border-purple-500/30 rounded-xl space-y-1.5 animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-purple-300 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-purple-400" /> AI Đề xuất: <span className="underline">{addAiSuggestion.typeName}</span>
+                </span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">
+                  {addAiSuggestion.confidence}% tin cậy
+                </span>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Modal Chỉnh sửa tài liệu ── */}
-      <AnimatePresence>
-        {editingReport && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" 
-            onClick={() => setEditingReport(null)}
-          >
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="w-full max-w-md bg-[#1a1a1a] border border-gray-800 rounded-2xl shadow-2xl flex flex-col" 
-              onClick={e => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-                <h3 className="font-bold text-white flex items-center gap-2">
-                  <Pencil className="w-4 h-4 text-blue-500" /> Chỉnh sửa tài liệu
-                </h3>
-                <button onClick={() => setEditingReport(null)} className="text-gray-500 hover:text-white p-1 transition-colors btn-active">
-                  <X className="w-5 h-5" />
+              <p className="text-[11px] text-[var(--text-secondary)] leading-snug">{addAiSuggestion.reason}</p>
+              {addAiSuggestion.suggestedTitle && addAiSuggestion.suggestedTitle !== form.title && (
+                <button
+                  type="button"
+                  onClick={() => setForm(f => ({ ...f, title: addAiSuggestion.suggestedTitle }))}
+                  className="text-[11px] text-blue-400 hover:text-blue-300 underline font-medium flex items-center gap-1 mt-1 text-left"
+                >
+                  Áp dụng tên gợi ý chuẩn hóa: "{addAiSuggestion.suggestedTitle}"
                 </button>
-              </div>
-
-              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
-                {editErr && (
-                  <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <p>{editErr}</p>
-                  </div>
-                )}
-
-                {/* Tên tài liệu */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                      Tên tài liệu / báo cáo <span className="text-red-500">*</span>
-                    </label>
-                    <span className="text-[10px] text-gray-500">{editForm.title.length} ký tự</span>
-                  </div>
-                  <input
-                    type="text" 
-                    value={editForm.title} 
-                    onChange={e => setEditForm({ ...editForm, title: e.target.value })}
-                    placeholder="VD: Báo cáo seminar vật liệu 2D..."
-                    className="w-full h-10 px-4 bg-[#121212] border border-gray-700 rounded-xl text-sm text-white placeholder:text-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-                  />
+              )}
+              {addAiSuggestion.tags && addAiSuggestion.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {addAiSuggestion.tags.map((t, idx) => (
+                    <span key={idx} className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-purple-300 border border-purple-500/20">
+                      #{t}
+                    </span>
+                  ))}
                 </div>
+              )}
+            </div>
+          )}
+        </div>
+      </GlassDialog>
 
-                {/* Link tài liệu */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Link tài liệu (URL)</label>
-                  <input
-                    type="url" 
-                    value={editForm.link} 
-                    onChange={e => setEditForm({ ...editForm, link: e.target.value })}
-                    placeholder="https://..."
-                    className="w-full h-10 px-4 bg-[#121212] border border-gray-700 rounded-xl text-sm text-white placeholder:text-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-                  />
-                </div>
+      {/* ── Modal Chỉnh sửa tài liệu via GlassDialog Top Layer (UI-02 & UI-10) ── */}
+      <GlassDialog
+        open={Boolean(editingReport)}
+        onClose={() => setEditingReport(null)}
+        title="Chỉnh sửa tài liệu"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={() => setEditingReport(null)}
+              className="px-5 h-10 rounded-xl text-sm font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-default)] transition-colors btn-active">
+              Hủy
+            </button>
+            <button type="button" onClick={handleSaveEdit} disabled={isSaving || isEditClassifying}
+              className="px-6 h-10 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-all flex items-center gap-2 btn-active shadow-lg shadow-blue-600/20">
+              Lưu thay đổi
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {editErr && (
+            <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p>{editErr}</p>
+            </div>
+          )}
 
-                {/* Phân loại & AI Button */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Phân loại danh mục</label>
-                    <button
-                      type="button"
-                      onClick={handleAiClassifyEdit}
-                      disabled={isEditClassifying || !editForm.title.trim()}
-                      className="text-[11px] font-bold text-purple-400 hover:text-purple-300 disabled:opacity-40 flex items-center gap-1 transition-colors px-2 py-0.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20"
-                    >
-                      {isEditClassifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                      AI Gợi ý phân loại
-                    </button>
-                  </div>
-                  
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { id: 'event',    label: 'Sự kiện' },
-                      { id: 'research', label: 'Nghiên cứu' },
-                      { id: 'book',     label: 'Sách' },
-                    ].map(t => (
-                      <button key={t.id} type="button" onClick={() => setEditForm({ ...editForm, type: t.id })}
-                        className={`h-10 rounded-xl text-sm font-semibold transition-all border btn-active ${
-                          editForm.type === t.id
-                            ? 'bg-blue-600/20 border-blue-500 text-blue-400'
-                            : 'bg-[#121212] border-gray-700 text-gray-400 hover:border-gray-600'
-                        }`}>
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
+                Tên tài liệu / báo cáo <span className="text-red-500">*</span>
+              </label>
+              <span className="text-[10px] text-[var(--text-secondary)]">{editForm.title.length} ký tự</span>
+            </div>
+            <input
+              type="text" 
+              value={editForm.title} 
+              onChange={e => setEditForm({ ...editForm, title: e.target.value })}
+              placeholder="VD: Báo cáo seminar vật liệu 2D..."
+              className="input-dark"
+            />
+          </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="edit-report-description" className="text-xs font-bold text-gray-400">Mô tả hoặc trích đoạn cho DeepSeek</label>
-                  <textarea id="edit-report-description" maxLength={6000} value={editForm.description || ''} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={3} className="w-full rounded-xl border border-gray-700 bg-[#121212] p-3 text-sm text-white" />
-                  <p className="text-xs text-gray-500">AI chỉ dùng tiêu đề và mô tả, không đọc file từ liên kết.</p>
-                </div>
-                {/* AI Suggestion preview in edit */}
-                {editAiSuggestion && (
-                  <div className="p-3 bg-purple-950/30 border border-purple-500/30 rounded-xl space-y-1.5 animate-fadeIn">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-purple-300 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-purple-400" /> AI Đề xuất: <span className="text-white underline">{editAiSuggestion.typeName}</span>
-                      </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">
-                        {editAiSuggestion.confidence}% tin cậy
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-gray-300 leading-snug">{editAiSuggestion.reason}</p>
-                    {editAiSuggestion.suggestedTitle && editAiSuggestion.suggestedTitle !== editForm.title && (
-                      <button
-                        type="button"
-                        onClick={() => setEditForm(f => ({ ...f, title: editAiSuggestion.suggestedTitle }))}
-                        className="text-[11px] text-blue-400 hover:text-blue-300 underline font-medium flex items-center gap-1 mt-1 text-left"
-                      >
-                        Áp dụng tên AI chuẩn hoá: "{editAiSuggestion.suggestedTitle}"
-                      </button>
-                    )}
-                  </div>
-                )}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Link tài liệu (URL)</label>
+            <input
+              type="url" 
+              value={editForm.link} 
+              onChange={e => setEditForm({ ...editForm, link: e.target.value })}
+              placeholder="https://..."
+              className="input-dark"
+            />
+          </div>
 
-                {/* Tags */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Từ khóa / Tags (phân cách bằng dấu phẩy)</label>
-                  <input
-                    type="text" 
-                    value={(editForm.tags || []).join(', ')} 
-                    onChange={e => {
-                      const tags = e.target.value.split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean);
-                      setEditForm({ ...editForm, tags });
-                    }}
-                    placeholder="VD: Bán dẫn, ALD, Seminar..."
-                    className="w-full h-10 px-4 bg-[#121212] border border-gray-700 rounded-xl text-sm text-white placeholder:text-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-                  />
-                  {(editForm.tags || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {editForm.tags.map((t, idx) => (
-                        <span key={idx} className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/25">
-                          #{t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-5 border-t border-gray-800 bg-[#121212] rounded-b-2xl flex justify-end gap-3">
-                <button onClick={() => setEditingReport(null)}
-                  className="px-5 h-10 rounded-xl text-sm font-bold text-gray-400 hover:text-white hover:bg-gray-800 transition-colors btn-active">
-                  Hủy
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Phân loại danh mục</label>
+              <button
+                type="button"
+                onClick={handleAiClassifyEdit}
+                disabled={isEditClassifying || !editForm.title.trim()}
+                className="text-[11px] font-bold text-purple-400 hover:text-purple-300 disabled:opacity-40 flex items-center gap-1 transition-colors px-2 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20"
+              >
+                {isEditClassifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                AI Gợi ý phân loại
+              </button>
+            </div>
+            
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'event',    label: 'Sự kiện' },
+                { id: 'research', label: 'Nghiên cứu' },
+                { id: 'book',     label: 'Sách' },
+              ].map(t => (
+                <button key={t.id} type="button" onClick={() => setEditForm({ ...editForm, type: t.id })}
+                  className={`h-10 rounded-xl text-sm font-semibold transition-all border btn-active ${
+                    editForm.type === t.id
+                      ? 'bg-blue-600/20 border-blue-500 text-blue-400'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                  }`}>
+                  {t.label}
                 </button>
-                <button onClick={handleSaveEdit} disabled={isSaving || isEditClassifying}
-                  className="px-6 h-10 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-all flex items-center gap-2 btn-active shadow-lg shadow-blue-600/20">
-                  Lưu thay đổi
-                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="edit-report-description" className="text-xs font-bold text-[var(--text-secondary)]">Mô tả hoặc trích đoạn cho DeepSeek</label>
+            <textarea id="edit-report-description" maxLength={6000} value={editForm.description || ''} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={3} className="input-dark" />
+            <p className="text-xs text-[var(--text-secondary)]">AI chỉ dùng tiêu đề và mô tả, không đọc file từ liên kết.</p>
+          </div>
+
+          {editAiSuggestion && (
+            <div className="p-3 bg-purple-950/30 border border-purple-500/30 rounded-xl space-y-1.5 animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-purple-300 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-purple-400" /> AI Đề xuất: <span className="underline">{editAiSuggestion.typeName}</span>
+                </span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">
+                  {editAiSuggestion.confidence}% tin cậy
+                </span>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <p className="text-[11px] text-[var(--text-secondary)] leading-snug">{editAiSuggestion.reason}</p>
+              {editAiSuggestion.suggestedTitle && editAiSuggestion.suggestedTitle !== editForm.title && (
+                <button
+                  type="button"
+                  onClick={() => setEditForm(f => ({ ...f, title: editAiSuggestion.suggestedTitle }))}
+                  className="text-[11px] text-blue-400 hover:text-blue-300 underline font-medium flex items-center gap-1 mt-1 text-left"
+                >
+                  Áp dụng tên AI chuẩn hoá: "{editAiSuggestion.suggestedTitle}"
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Từ khóa / Tags (phân cách bằng dấu phẩy)</label>
+            <input
+              type="text" 
+              value={(editForm.tags || []).join(', ')} 
+              onChange={e => {
+                const tags = e.target.value.split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean);
+                setEditForm({ ...editForm, tags });
+              }}
+              placeholder="VD: Bán dẫn, ALD, Seminar..."
+              className="input-dark"
+            />
+            {(editForm.tags || []).length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-1">
+                {editForm.tags.map((t, idx) => (
+                  <span key={idx} className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/25">
+                    #{t}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </GlassDialog>
     </motion.div>
   );
 }

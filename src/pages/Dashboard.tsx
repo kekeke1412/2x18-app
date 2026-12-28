@@ -26,7 +26,11 @@ import {
 const EMPTY_GRADES: Record<string, any> = {};
 
 export default function Dashboard() {
-  const { currentUser, grades: allGrades, updateSemesterLabel, isCore, toast } = useApp();
+  const { currentUser, grades: allGrades, updateSemesterLabel, isCore, toast, ensureAllGradesLoaded } = useApp();
+
+  useEffect(() => {
+    if (isCore) ensureAllGradesLoaded?.();
+  }, [isCore, ensureAllGradesLoaded]);
 
   const { data: members = [] } = useMembers();
   const { data: tasks = [] } = useTasks();
@@ -139,7 +143,7 @@ export default function Dashboard() {
   return (
     <div
       ref={scrollerRef}
-      className="h-full text-[var(--text-primary)] overflow-y-auto custom-scrollbar pb-28 lg:pb-8"
+      className="h-full text-[var(--text-primary)] overflow-y-auto custom-scrollbar pb-32 lg:pb-12"
     >
       {/* ── Apple Large-Title Shrinking Glass Header ── */}
       <header
@@ -207,7 +211,7 @@ export default function Dashboard() {
                     onClick={() => setActiveTab(tab.id)}
                     className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all spring-press min-h-[38px] ${
                       active
-                        ? 'bg-[#4285F4] text-white shadow-md shadow-[#4285F4]/25'
+                        ? 'bg-[#1A73E8] text-white shadow-md shadow-[#1A73E8]/25'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -470,7 +474,7 @@ export default function Dashboard() {
                     type="button"
                     onClick={handleAiAnalysis}
                     disabled={isAiAnalyzing}
-                    className="px-4 py-2.5 bg-[#4285F4] hover:bg-[#3367D6] disabled:opacity-60 text-white text-xs font-bold rounded-2xl flex items-center gap-2 transition-all shadow-md shadow-[#4285F4]/25 spring-press min-h-[42px]"
+                    className="px-4 py-2.5 bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-60 text-white text-xs font-bold rounded-2xl flex items-center gap-2 transition-all shadow-md shadow-[#1A73E8]/25 spring-press min-h-[42px]"
                   >
                     {isAiAnalyzing ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -560,18 +564,31 @@ export default function Dashboard() {
                 </motion.div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <GroupGPACard myGrades={myGrades} allGrades={allGrades} members={activeMembers} />
-                <LearningProgressCard
-                  myGrades={myGrades}
-                  allGrades={allGrades}
-                  members={activeMembers}
-                />
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <RadarChartCard myGrades={myGrades} />
-                <GroupVelocityCard allGrades={allGrades} members={activeMembers} />
-              </div>
+              {isCore ? (
+                <>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <GroupGPACard myGrades={myGrades} allGrades={allGrades} members={activeMembers} />
+                    <LearningProgressCard
+                      myGrades={myGrades}
+                      allGrades={allGrades}
+                      members={activeMembers}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <RadarChartCard myGrades={myGrades} />
+                    <GroupVelocityCard allGrades={allGrades} members={activeMembers} />
+                  </div>
+                </>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <LearningProgressCard
+                    myGrades={myGrades}
+                    allGrades={allGrades}
+                    members={currentUser ? [currentUser] : []}
+                  />
+                  <RadarChartCard myGrades={myGrades} />
+                </div>
+              )}
             </motion.div>
           )}
 

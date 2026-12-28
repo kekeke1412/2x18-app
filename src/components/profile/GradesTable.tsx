@@ -1,9 +1,10 @@
-// @ts-nocheck
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { CheckCircle, Download, Edit3, Save, XCircle } from 'lucide-react';
 import { subjectDatabase, electiveLimits } from '../../data';
-import { calcGpaStats, exportGradesToCSV, calcResult } from '../../utils/gradeUtils';
+import { calcGpaStats, exportGradesToCSV, calcResult, isActiveElectiveSelection } from '../../utils/gradeUtils';
 import { SEMESTERS } from '../../constants/profileConstants';
+
+const fmtScoreCell = (v) => (v !== '' && v !== null && v !== undefined ? v : '—');
 
 function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
   const g = grades[subject.id] || {};
@@ -79,9 +80,9 @@ function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
           </span>
         )}
       </td>
-      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('cc') : <span className="text-xs text-gray-400">{g.cc || '—'}</span>}</td>
-      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('gk') : <span className="text-xs text-gray-400">{g.gk || '—'}</span>}</td>
-      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('ck') : <span className="text-xs text-gray-400">{g.ck || '—'}</span>}</td>
+      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('cc') : <span className="text-xs text-gray-400">{fmtScoreCell(g.cc)}</span>}</td>
+      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('gk') : <span className="text-xs text-gray-400">{fmtScoreCell(g.gk)}</span>}</td>
+      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('ck') : <span className="text-xs text-gray-400">{fmtScoreCell(g.ck)}</span>}</td>
       <td className={`px-2 py-2.5 text-center font-bold text-sm ${gradeColor(r.he10)}`}>{(st === 'Đã học' || st === 'Đang học') && r.he10 !== '—' ? r.he10 : (isExclude && (st === 'Đạt' || st === 'Chưa đạt') ? st : '—')}</td>
       <td className={`px-2 py-2.5 text-center font-bold text-xs ${gradeColor(r.he10)}`}>{(st === 'Đã học' || st === 'Đang học') && r.chu !== '—' ? r.chu : '—'}</td>
       <td className={`px-2 py-2.5 text-center font-bold text-xs ${gradeColor(r.he4)}`}>{(st === 'Đã học' || st === 'Đang học') && r.he4 !== '—' ? r.he4 : '—'}</td>
@@ -90,18 +91,42 @@ function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
 }
 
 export function GradesTable({ profile, grades, onSave, canEdit }) {
-  const [localGrades, setLocalGrades] = useState(grades);
+  const [draftGrades, setDraftGrades] = useState(null);
+  const [editBaseline, setEditBaseline] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
-  useEffect(() => { setLocalGrades(grades); }, [grades]);
 
-  const handleChange = (subjectId, field, value) => {
-    setLocalGrades(prev => ({
-      ...prev,
-      [subjectId]: { ...(prev[subjectId] || {}), [field]: value },
-    }));
+  // LOG-08: When editing, work on an isolated draft so remote Firebase snapshots never overwrite unsaved input
+  const localGrades = isEditing && draftGrades ? draftGrades : grades;
+  const hasRemoteUpdate = isEditing && editBaseline !== null && editBaseline !== grades;
+
+  const startEditing = () => {
+    setDraftGrades(structuredClone(grades || {}));
+    setEditBaseline(grades);
+    setIsEditing(true);
   };
 
-  const handleSave = async () => { if (await onSave(localGrades) !== false) setIsEditing(false); };
+  const reloadRemoteDraft = () => {
+    setDraftGrades(structuredClone(grades || {}));
+    setEditBaseline(grades);
+  };
+
+  const handleChange = (subjectId, field, value) => {
+    setDraftGrades(prev => {
+      const base = prev || grades || {};
+      return {
+        ...base,
+        [subjectId]: { ...(base[subjectId] || {}), [field]: value },
+      };
+    });
+  };
+
+  const handleSave = async () => {
+    if (await onSave(localGrades) !== false) {
+      setIsEditing(false);
+      setDraftGrades(null);
+      setEditBaseline(null);
+    }
+  };
 
   const gpaStats = useMemo(() => calcGpaStats(localGrades), [localGrades]);
 
@@ -129,7 +154,7 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
 
       {Object.keys(gpaStats.semGPA).length > 0 && (
         <div className="flex gap-3 mb-5 overflow-x-auto pb-1 custom-scrollbar">
-          {Object.entries(gpaStats.semGPA).sort(([a], [b]) => a - b).map(([k, v]) => (
+          {Object.entries(gpaStats.semGPA).sort(([a], [b]) => Number(a) - Number(b)).map(([k, v]) => (
             <div key={k} className="bg-[#1a1a1a] border border-gray-800/60 rounded-xl px-5 py-3 text-center shrink-0">
               <div className="text-[10px] text-gray-500 font-bold uppercase">Học kỳ {k}</div>
               <div className="text-xl font-black text-green-400">{v}</div>
@@ -141,13 +166,26 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
       <div className="mb-4 flex flex-col gap-1.5 text-[11px] text-gray-500 bg-[#1a1a1a] border border-gray-800/60 rounded-xl px-4 py-2.5">
         <div className="flex items-center gap-2">
           <CheckCircle className="w-3.5 h-3.5 text-green-400 shrink-0" />
-          <span>CPA tích lũy chỉ tính các môn có trạng thái <strong className="text-green-400">Đã học</strong> với điểm từ <strong className="text-green-400">D trở lên</strong> (hệ 4). Điểm F bị loại trừ.</span>
+          <span>Theo quy chế ĐHQGHN (3626/QĐ-ĐHQGHN): điểm <strong className="text-red-400">F</strong> vẫn tính vào mẫu số CPA (0.0) cho đến khi học lại đạt điểm cao hơn; không tính vào tín chỉ tích lũy hay số môn hoàn thành.</span>
         </div>
         <div className="flex items-center gap-2">
           <CheckCircle className="w-3.5 h-3.5 text-blue-400 shrink-0" />
           <span>Các môn Thể chất, QPAN, Kỹ năng bổ trợ chỉ ghi nhận <strong className="text-blue-400">Đạt/Chưa đạt</strong> và không tính vào CPA.</span>
         </div>
       </div>
+
+      {isEditing && hasRemoteUpdate && (
+        <div className="mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+          <span>Bảng điểm có cập nhật mới từ máy chủ. Bản nháp đang sửa của bạn vẫn được giữ nguyên.</span>
+          <button
+            type="button"
+            onClick={reloadRemoteDraft}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-bold text-amber-200 shrink-0"
+          >
+            Tải bản mới
+          </button>
+        </div>
+      )}
 
 
       <div className="bg-[#1a1a1a] border border-gray-800/60 rounded-2xl overflow-hidden">
@@ -159,7 +197,7 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
               <Download className="w-3.5 h-3.5" /> Xuất CSV
             </button>
             {canEdit && !isEditing && (
-              <button onClick={() => setIsEditing(true)}
+              <button onClick={startEditing}
                 className="flex items-center gap-1.5 text-xs text-blue-400 border border-blue-500/20 px-3 py-1.5 rounded-xl hover:bg-blue-500/10 transition-all font-bold">
                 <Edit3 className="w-3.5 h-3.5" /> Sửa
               </button>
@@ -208,8 +246,7 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                 const groupCredits = {};
                 subjectDatabase.forEach(sub => {
                   if (sub.electiveGroup) {
-                    const st = localGrades[sub.id]?.status;
-                    if (st === 'Đã học' || st === 'Đang học' || st === 'Được miễn' || st === 'Đạt') {
+                    if (isActiveElectiveSelection(sub, localGrades[sub.id])) {
                       groupCredits[sub.electiveGroup] = (groupCredits[sub.electiveGroup] || 0) + sub.credits;
                     }
                   }
@@ -246,10 +283,9 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                       {group.subjects.map(sub => {
                         const limit = sub.electiveGroup ? electiveLimits[sub.electiveGroup] : 0;
                         const currentCr = sub.electiveGroup ? (groupCredits[sub.electiveGroup] || 0) : 0;
-                        const st = localGrades[sub.id]?.status;
-                        const isActive = st === 'Đã học' || st === 'Đang học' || st === 'Được miễn' || st === 'Đạt';
-
-                        const isDimmed = sub.electiveGroup && currentCr >= limit && !isActive;
+                        const gSub = localGrades[sub.id];
+                        const isActive = isActiveElectiveSelection(sub, gSub);
+                        const isDimmed = Boolean(sub.electiveGroup && currentCr >= limit && !isActive && gSub?.status !== 'Đã học');
 
                         return (
                           <GradeRow key={sub.id} subject={sub} grades={localGrades}
@@ -269,7 +305,7 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
         <div className="mt-5 bg-[#1a1a1a] border border-red-500/20 rounded-2xl overflow-hidden">
           <div className="flex items-center gap-3 px-5 py-3.5 bg-red-500/5 border-b border-red-500/20">
             <XCircle className="w-4 h-4 text-red-400" />
-            <span className="font-bold text-red-300 text-sm">Môn trượt ({gpaStats.failed.length} môn · không tính CPA)</span>
+            <span className="font-bold text-red-300 text-sm">Môn trượt ({gpaStats.failed.length} môn · điểm F tính 0.0 vào CPA)</span>
             <span className="ml-auto text-[10px] text-red-500 font-medium">
               {gpaStats.failed.reduce((s, f) => s + f.credits, 0)} TC bị ảnh hưởng
             </span>
@@ -302,7 +338,7 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
             </table>
           </div>
           <div className="px-5 py-3 bg-red-500/5 border-t border-red-500/10 text-[10px] text-red-500">
-            ⚠ Các môn trên có điểm F (hệ 4 &lt; 1.0) và bị loại khỏi công thức tính CPA. Cần học lại để cải thiện điểm.
+            ⚠ Các môn trên có điểm F (hệ 4 = 0.0), vẫn tính vào mẫu số CPA và không cộng vào tín chỉ tích lũy cho đến khi học lại đạt điểm cao hơn.
           </div>
         </div>
       )}

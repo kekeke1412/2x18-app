@@ -88,11 +88,13 @@ function ToastContainer() {
   const icons: Record<string, React.ReactNode> = {
     success: <CheckCircle className="w-4 h-4 text-[#34A853] shrink-0" />,
     error: <AlertCircleIcon className="w-4 h-4 text-[#EA4335] shrink-0" />,
+    warning: <AlertTriangle className="w-4 h-4 text-[#FBBC05] shrink-0" />,
     info: <Info className="w-4 h-4 text-[#4285F4] shrink-0" />,
   };
   const borders: Record<string, string> = {
     success: 'border-[#34A853]/40',
     error: 'border-[#EA4335]/40',
+    warning: 'border-[#FBBC05]/40',
     info: 'border-[#4285F4]/40',
   };
   return (
@@ -228,7 +230,7 @@ class ErrorBoundary extends React.Component<
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="px-6 py-3 bg-[#4285F4] hover:bg-[#3367D6] text-white font-bold rounded-2xl transition-all shadow-lg shadow-[#4285F4]/25 spring-press"
+            className="px-6 py-3 bg-[#1A73E8] hover:bg-[#1557B0] text-white font-bold rounded-2xl transition-all shadow-lg shadow-[#1A73E8]/25 spring-press"
           >
             LÀM MỚI TRANG
           </button>
@@ -269,35 +271,35 @@ function NavItem({ to, icon: Icon, label, disabled, badge, onClick, danger, isCo
         title={isCollapsed ? label : undefined}
         className={`sidebar-item flex items-center ${
           isCollapsed ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5'
-        } rounded-2xl transition-all font-semibold text-sm relative group min-h-[42px] ${
+        } rounded-2xl transition-all font-semibold text-sm relative group min-h-[44px] ${
           isActive
             ? danger
-              ? 'active bg-[#EA4335]/15 text-[#EA4335]'
-              : 'active bg-[#4285F4]/15 text-[#4285F4]'
+              ? 'active bg-[#D93025]/15 text-[var(--semantic-red-text)]'
+              : 'active bg-[#1A73E8]/15 text-[var(--semantic-blue-text)]'
             : danger
-              ? 'text-[var(--text-secondary)] hover:bg-[#EA4335]/10 hover:text-[#EA4335]'
+              ? 'text-[var(--text-secondary)] hover:bg-[#D93025]/10 hover:text-[var(--semantic-red-text)]'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         }`}
       >
         <Icon
           className={`w-4 h-4 shrink-0 ${
-            isActive ? (danger ? 'text-[#EA4335]' : 'text-[#4285F4]') : ''
+            isActive ? (danger ? 'text-[var(--semantic-red-text)]' : 'text-[var(--semantic-blue-text)]') : ''
           }`}
           strokeWidth={isActive ? 2.1 : 1.8}
         />
         {!isCollapsed && <span className="flex-1 truncate">{label}</span>}
         {!isCollapsed && badge > 0 && (
-          <span className="text-[10px] font-bold bg-[#EA4335] text-white px-1.5 py-0.5 rounded-full tabular-nums">
+          <span className="text-[10px] font-bold bg-[#D93025] text-white px-1.5 py-0.5 rounded-full tabular-nums">
             {badge > 99 ? '99+' : badge}
           </span>
         )}
         {isCollapsed && badge > 0 && (
-          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#EA4335]" />
+          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#D93025]" />
         )}
         {!isCollapsed && isActive && (
           <ChevronRight
             className={`w-3.5 h-3.5 shrink-0 ${
-              danger ? 'text-[#EA4335]/70' : 'text-[#4285F4]/70'
+              danger ? 'text-[var(--semantic-red-text)]/80' : 'text-[var(--semantic-blue-text)]/80'
             }`}
           />
         )}
@@ -332,12 +334,12 @@ function Sidebar({ onClose, isCollapsed = false, onToggleCollapse, onRequestLogo
             className="w-9 h-9 rounded-2xl object-cover shrink-0 shadow-sm border border-[var(--glass-border)]"
           />
           {!isCollapsed && (
-            <div className="truncate">
+            <div className="min-w-0">
               <div className="text-[var(--text-primary)] font-black text-base leading-none tracking-tight">
                 2X18
               </div>
-              <div className="text-[var(--text-secondary)] text-[10px] font-semibold mt-0.5">
-                K70 CN Bán Dẫn · HUS
+              <div className="text-[var(--text-secondary)] text-[10px] font-semibold mt-0.5 truncate">
+                K70 Bán Dẫn · HUS
               </div>
             </div>
           )}
@@ -641,7 +643,7 @@ function MobileBottomTabBar({ onOpenMoreSheet }: { onOpenMoreSheet: () => void }
               to={tab.to}
               className={`flex flex-col items-center justify-center min-w-[58px] min-h-[46px] px-2.5 py-1 rounded-2xl transition-all spring-press ${
                 active
-                  ? 'bg-[#4285F4]/15 text-[#4285F4]'
+                  ? 'bg-[#1A73E8]/15 text-[var(--semantic-blue-text)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -657,7 +659,7 @@ function MobileBottomTabBar({ onOpenMoreSheet }: { onOpenMoreSheet: () => void }
           aria-label="Mở menu tính năng khác"
           className={`relative flex flex-col items-center justify-center min-w-[58px] min-h-[46px] px-2.5 py-1 rounded-2xl transition-all spring-press ${
             isMoreActive
-              ? 'bg-[#4285F4]/15 text-[#4285F4]'
+              ? 'bg-[#1A73E8]/15 text-[var(--semantic-blue-text)]'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
@@ -696,7 +698,7 @@ function LoadingScreen() {
         alt="Logo 2X18"
         className="w-20 h-20 rounded-3xl object-cover shadow-xl animate-pulse"
       />
-      <div className="text-xs font-black text-[#4285F4] tracking-widest uppercase animate-pulse text-center px-4">
+      <div className="text-xs font-black text-[var(--semantic-blue-text)] tracking-widest uppercase animate-pulse text-center px-4">
         2X18 — NÓI KHÔNG VỚI VÔ KỶ LUẬT
       </div>
     </div>
@@ -754,6 +756,10 @@ function AppLayout() {
   if (!currentUser) return <Navigate to="/auth" replace />;
 
   const complete = isProfileComplete(currentUser);
+  // LOG-03: Enforce profile completion Route Guard on direct URL navigation
+  if (!complete && location.pathname !== '/profile') {
+    return <Navigate to="/profile" replace />;
+  }
   const trashCount = (trash || []).length;
 
   const confirmLogout = () => {
@@ -1101,7 +1107,7 @@ function AppLayout() {
             <button
               type="button"
               onClick={confirmLogout}
-              className="flex-1 py-2.5 bg-[#EA4335] hover:bg-[#D93025] text-white font-bold rounded-2xl transition-colors shadow-md shadow-[#EA4335]/25 spring-press min-h-[44px]"
+              className="flex-1 py-2.5 bg-[#D93025] hover:bg-[#B31412] text-white font-bold rounded-2xl transition-colors shadow-md shadow-[#D93025]/25 spring-press min-h-[44px]"
             >
               Đăng xuất
             </button>
@@ -1120,9 +1126,9 @@ function AppLayout() {
 
 // ── Auth Wrapper ───────────────────────────────────────────────────────────
 function AuthWrapper() {
-  const { currentUser, isLoading } = useApp();
+  const { currentUser, isLoading, isProfileComplete } = useApp();
   if (isLoading) return <LoadingScreen />;
-  if (currentUser) return <Navigate to="/dashboard" replace />;
+  if (currentUser) return <Navigate to={isProfileComplete(currentUser) ? '/dashboard' : '/profile'} replace />;
   return (
     <Suspense fallback={<LoadingScreen />}>
       <Auth />

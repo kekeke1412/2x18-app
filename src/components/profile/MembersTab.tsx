@@ -1,10 +1,10 @@
-// @ts-nocheck
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, Trash2, Edit3, X, Save, Clock, Check, Users, LayoutGrid, List, Download, Search, Eye } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { roleLabel, getInitials, toDisplay, safeExternalUrl } from '../../utils/stringUtils';
-import { useUserVocab, useQuizHistory } from '../../hooks/useDomainQueries';
+import { computeUserVocabLevels } from '../../utils/vocabProgress';
+import { useUserVocab, useQuizHistory, useVocab } from '../../hooks/useDomainQueries';
 import { ETHNICITIES, BLOOD_TYPES, PROVINCES } from '../../constants/profileConstants';
 import { ProfileForm } from './ProfileForm';
 import { GradesTable } from './GradesTable';
@@ -12,7 +12,7 @@ import { subjectDatabase } from '../../data';
 import { calcResult } from '../../utils/gradeUtils';
 
 function MemberDetail({ member, onBack, canEdit }) {
-  const { grades, updateMemberProfile, syncGrades, isSuperAdmin, kickMember } = useApp();
+  const { grades, updateMemberProfile, updateRole, syncGrades, isSuperAdmin, kickMember } = useApp();
   const memberGrades = grades[member.id] || {};
 
   const [tab, setTab] = useState('profile');
@@ -25,7 +25,21 @@ function MemberDetail({ member, onBack, canEdit }) {
   };
 
   const handleSaveProfile = async () => {
-    if (await updateMemberProfile(member.id, profile)) setIsEditing(false);
+    const roleChanged = Boolean(
+      isSuperAdmin &&
+      member.role !== 'super_admin' &&
+      profile.role &&
+      profile.role !== member.role
+    );
+    const otherChanged = Object.keys(profile).some(k => k !== 'role' && profile[k] !== member[k]);
+    let ok = true;
+    if (otherChanged || !roleChanged) {
+      ok = Boolean(await updateMemberProfile(member.id, profile));
+    }
+    if (ok && roleChanged && updateRole) {
+      ok = Boolean(await updateRole({ memberId: member.id, role: profile.role }));
+    }
+    if (ok) setIsEditing(false);
   };
 
   const handleSaveGrades = (updatedGrades) => {
@@ -43,8 +57,8 @@ function MemberDetail({ member, onBack, canEdit }) {
           <ChevronLeft className="w-5 h-5" />
         </button>
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          {member.avatarUrl
-            ? <img src={member.avatarUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-700 shrink-0" />
+          {safeExternalUrl(member.avatarUrl)
+            ? <img src={safeExternalUrl(member.avatarUrl)} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-700 shrink-0" />
             : <div className="w-10 h-10 bg-blue-600/20 border border-blue-500/30 rounded-xl flex items-center justify-center text-blue-400 font-bold text-sm shrink-0">{initials}</div>
           }
           <div className="min-w-0 flex-1">
@@ -97,7 +111,7 @@ function MemberDetail({ member, onBack, canEdit }) {
         ))}
       </div>
 
-      <div className="p-6">
+      <div className="p-4 sm:p-6 pb-32 lg:pb-10">
         {tab === 'profile' && (
           <ProfileForm profile={isEditing ? profile : member} setProfile={setProfile}
             isEditing={isEditing} isSuperAdmin={isSuperAdmin} isOwnProfile={false} />
@@ -115,12 +129,10 @@ function MemberCard({ member, onClick, index }) {
   const { isCore, isSuperAdmin } = useApp();
   const { data: userVocab = {} } = useUserVocab();
   const { data: quizHistory = {} } = useQuizHistory();
+  const { data: vocab = {} } = useVocab();
   const rl = roleLabel(member.role);
 
-  const memberVocab = userVocab[member.id] || {};
-  const totalLearned = Object.values(memberVocab).reduce((sum, set) => {
-    return sum + Object.values(set || {}).filter(lv => Number(lv) >= 6).length;
-  }, 0);
+  const totalLearned = computeUserVocabLevels(userVocab[member.id], vocab)[6] || 0;
 
   const history = quizHistory[member.id] || [];
   const avgScore = history.length > 0
@@ -137,8 +149,8 @@ function MemberCard({ member, onClick, index }) {
       className="w-full flex flex-col gap-3 p-4 bg-[#1a1a1a] border border-gray-800/60 rounded-2xl hover:bg-[#1e1e1e] hover:border-blue-500/30 transition-all text-left group">
 
       <div className="flex items-center gap-3 w-full">
-        {member.avatarUrl
-          ? <img src={member.avatarUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-700 shrink-0" />
+        {safeExternalUrl(member.avatarUrl)
+          ? <img src={safeExternalUrl(member.avatarUrl)} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-700 shrink-0" />
           : <div className="w-10 h-10 bg-blue-600/20 border border-blue-500/30 rounded-xl flex items-center justify-center text-blue-400 font-bold text-sm shrink-0">
             {getInitials(member.fullName)}
           </div>
@@ -168,7 +180,7 @@ function MemberCard({ member, onClick, index }) {
 }
 
 export function MembersTab() {
-  const { members, isCore, isSuperAdmin, approveUser, rejectUser, exportMembersCSV, updateMemberProfile, grades } = useApp();
+  const { members, isCore, isSuperAdmin, approveUser, rejectUser, exportMembersCSV, updateMemberProfile, updateRole, grades, ensureAllGradesLoaded } = useApp();
   const [selectedMember, setSelectedMember] = useState(null);
   const [search, setSearch] = useState('');
   const [approvingId, setApprovingId] = useState(null);
@@ -178,6 +190,15 @@ export function MembersTab() {
   const [isTableEditing, setIsTableEditing] = useState(false);
   const [isSavingTable, setIsSavingTable] = useState(false);
   const [tableData, setTableData] = useState({});
+  const memberPageKey = `${search}|${viewMode}|${tableDataType}`;
+  const [pagination, setPagination] = useState({ key: memberPageKey, count: 25 });
+  const visibleCount = pagination.key === memberPageKey ? pagination.count : 25;
+
+  useEffect(() => {
+    if ((isCore || isSuperAdmin) && (tableDataType === 'grades' || selectedMember)) {
+      ensureAllGradesLoaded?.();
+    }
+  }, [isCore, isSuperAdmin, tableDataType, selectedMember, ensureAllGradesLoaded]);
 
   const gradeColor = (v) => {
     const n = parseFloat(v);
@@ -236,9 +257,18 @@ export function MembersTab() {
       for (const m of activeMembers) {
         const draft = tableData[m.id];
         if (!draft) continue;
-        const isChanged = Object.keys(draft).some(k => draft[k] !== m[k]);
-        if (isChanged) {
+        const roleChanged = Boolean(
+          isSuperAdmin &&
+          m.role !== 'super_admin' &&
+          draft.role &&
+          draft.role !== m.role
+        );
+        const otherChanged = Object.keys(draft).some(k => k !== 'role' && draft[k] !== m[k]);
+        if (otherChanged) {
           tasks.push(updateMemberProfile(m.id, draft));
+        }
+        if (roleChanged && updateRole) {
+          tasks.push(updateRole({ memberId: m.id, role: draft.role }));
         }
       }
       const results = await Promise.all(tasks);
@@ -304,27 +334,29 @@ export function MembersTab() {
           </div>
           <div className="divide-y divide-gray-800/60">
             {pendingMembers.map(m => (
-              <div key={m.id} className="p-4 flex items-start gap-4">
-                <div className="w-9 h-9 bg-amber-500/20 border border-amber-500/30 rounded-xl flex items-center justify-center text-amber-400 font-bold text-xs shrink-0">
-                  {getInitials(m.fullName)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-white text-sm">{m.fullName || '—'}</div>
-                  <div className="text-xs text-gray-500 mt-0.5">{m.email} · MSSV: {m.mssv || '—'}</div>
-                  {m.reason && (
-                    <div className="mt-1.5 text-xs text-gray-400 bg-[#252525] rounded-xl px-3 py-2 leading-relaxed">
-                      "{m.reason}"
-                    </div>
-                  )}
+              <div key={m.id} className="p-4 flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4">
+                <div className="flex items-start gap-3 flex-1 min-w-0">
+                  <div className="w-9 h-9 bg-amber-500/20 border border-amber-500/30 rounded-xl flex items-center justify-center text-amber-400 font-bold text-xs shrink-0">
+                    {getInitials(m.fullName)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-white text-sm">{m.fullName || '—'}</div>
+                    <div className="text-xs text-gray-500 mt-0.5 break-all">{m.email} · MSSV: {m.mssv || '—'}</div>
+                    {m.reason && (
+                      <div className="mt-1.5 text-xs text-gray-400 bg-[#252525] rounded-xl px-3 py-2 leading-relaxed">
+                        "{m.reason}"
+                      </div>
+                    )}
+                  </div>
                 </div>
                 {(isSuperAdmin || isCore) && (
-                  <div className="flex gap-2 shrink-0">
-                    <button onClick={() => handleApprove(m.id)} disabled={approvingId === m.id}
-                      className="flex items-center gap-1 text-xs text-green-400 border border-green-500/30 px-3 py-1.5 rounded-xl hover:bg-green-500/10 transition-all font-bold disabled:opacity-50">
+                  <div className="flex flex-wrap gap-2 shrink-0 sm:pr-14 lg:pr-0">
+                    <button type="button" onClick={() => handleApprove(m.id)} disabled={approvingId === m.id}
+                      className="flex items-center gap-1 text-xs text-green-400 border border-green-500/30 px-3 py-2 rounded-xl hover:bg-green-500/10 transition-all font-bold disabled:opacity-50">
                       {approvingId === m.id ? '...' : <><Check className="w-3.5 h-3.5" /> Duyệt</>}
                     </button>
-                    <button onClick={() => handleReject(m.id)} disabled={rejectingId === m.id}
-                      className="flex items-center gap-1 text-xs text-red-400 border border-red-500/30 px-3 py-1.5 rounded-xl hover:bg-red-500/10 transition-all font-bold disabled:opacity-50">
+                    <button type="button" onClick={() => handleReject(m.id)} disabled={rejectingId === m.id}
+                      className="flex items-center gap-1 text-xs text-red-400 border border-red-500/30 px-3 py-2 rounded-xl hover:bg-red-500/10 transition-all font-bold disabled:opacity-50">
                       {rejectingId === m.id ? '...' : <><X className="w-3.5 h-3.5" /> Từ chối</>}
                     </button>
                   </div>
@@ -417,7 +449,7 @@ export function MembersTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-800/60">
-                {filtered.map((m, i) => {
+                {(isTableEditing ? filtered : filtered.slice(0, visibleCount)).map((m, i) => {
                   const draft = tableData[m.id] || m;
                   const safeFb = safeExternalUrl(m.facebook, { allowBareDomain: true });
                   return (
@@ -429,8 +461,8 @@ export function MembersTab() {
                       </td>
                       <td className="px-4 py-3 font-semibold text-gray-200 text-sm">
                         <div className="flex items-center gap-3">
-                          {m.avatarUrl
-                            ? <img src={m.avatarUrl} alt="" className="w-7 h-7 rounded-lg object-cover border border-gray-700" />
+                          {safeExternalUrl(m.avatarUrl)
+                            ? <img src={safeExternalUrl(m.avatarUrl)} alt="" className="w-7 h-7 rounded-lg object-cover border border-gray-700" />
                             : <div className="w-7 h-7 bg-blue-600/20 border border-blue-500/30 text-blue-400 font-bold text-xs flex items-center justify-center rounded-lg">{getInitials(m.fullName)}</div>
                           }
                           {isTableEditing ? (
@@ -526,6 +558,17 @@ export function MembersTab() {
                 )}
               </tbody>
             </table>
+            {!isTableEditing && filtered.length > visibleCount && (
+              <div className="flex justify-center pt-4">
+                <button
+                  type="button"
+                  onClick={() => setPagination({ key: memberPageKey, count: visibleCount + 25 })}
+                  className="px-4 py-2 bg-[#252525] hover:bg-[#303030] border border-gray-700 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                >
+                  Xem thêm ({filtered.length - visibleCount} thành viên)
+                </button>
+              </div>
+            )}
           </div>
         )}
         {viewMode === 'table' && tableDataType === 'grades' && (
@@ -540,8 +583,8 @@ export function MembersTab() {
                     return (
                       <th key={m.id} className="px-3 py-2 text-center min-w-[70px] sticky top-0 bg-[#1e1e1e] z-20 border-b border-gray-800/60">
                         <div className="flex flex-col items-center gap-1.5 cursor-pointer hover:opacity-80" onClick={() => setSelectedMember(m)} title={m.fullName}>
-                          {m.avatarUrl
-                            ? <img src={m.avatarUrl} alt="" className="w-6 h-6 rounded-md object-cover border border-gray-700" />
+                          {safeExternalUrl(m.avatarUrl)
+                            ? <img src={safeExternalUrl(m.avatarUrl)} alt="" className="w-6 h-6 rounded-md object-cover border border-gray-700" />
                             : <div className="w-6 h-6 bg-blue-600/20 border border-blue-500/30 text-blue-400 font-bold text-[10px] flex items-center justify-center rounded-md shrink-0">{getInitials(m.fullName)}</div>
                           }
                           <span className="text-[9px] text-gray-400 truncate max-w-[60px] leading-tight">{firstName}</span>
@@ -598,6 +641,17 @@ export function MembersTab() {
                 )}
               </tbody>
             </table>
+            {!isTableEditing && filtered.length > visibleCount && (
+              <div className="flex justify-center pt-4">
+                <button
+                  type="button"
+                  onClick={() => setPagination({ key: memberPageKey, count: visibleCount + 25 })}
+                  className="px-4 py-2 bg-[#252525] hover:bg-[#303030] border border-gray-700 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                >
+                  Xem thêm ({filtered.length - visibleCount} thành viên)
+                </button>
+              </div>
+            )}
           </div>
         )}
         {viewMode === 'grid' && (
@@ -606,10 +660,21 @@ export function MembersTab() {
               <div className="md:col-span-2 text-center py-8 text-gray-600 text-sm">Không tìm thấy thành viên nào.</div>
             )}
             <AnimatePresence>
-              {filtered.map((m, i) => (
+              {filtered.slice(0, visibleCount).map((m, i) => (
                 <MemberCard key={m.id} member={m} onClick={() => setSelectedMember(m)} index={i} />
               ))}
             </AnimatePresence>
+            {filtered.length > visibleCount && (
+              <div className="md:col-span-2 flex justify-center pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPagination({ key: memberPageKey, count: visibleCount + 25 })}
+                  className="px-4 py-2 bg-[#252525] hover:bg-[#303030] border border-gray-700 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                >
+                  Xem thêm ({filtered.length - visibleCount} thành viên)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

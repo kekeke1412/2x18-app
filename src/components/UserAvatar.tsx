@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from 'lucide-react';
 import { useOptionalApp } from '../context/AppContext';
-import { getInitials } from '../utils/stringUtils';
+import { getInitials, safeExternalUrl } from '../utils/stringUtils';
 
 interface UserAvatarProps {
   user?: any;
@@ -14,7 +14,8 @@ interface UserAvatarProps {
 export default function UserAvatar({ user, size = 32, className = '', isMe = false, onClick }: UserAvatarProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const app: any = useOptionalApp();
-  const imgFailed = Boolean(user?.avatarUrl && failedUrl === user.avatarUrl);
+  const safeAvatar = safeExternalUrl(user?.avatarUrl);
+  const imgFailed = Boolean(safeAvatar && failedUrl === safeAvatar);
 
   const isPx = typeof size === 'number';
   const sizeClass = isPx ? '' : size;
@@ -39,15 +40,15 @@ export default function UserAvatar({ user, size = 32, className = '', isMe = fal
   const isInteractive = Boolean(!onClick && app?.setSelectedProfileUser && user);
   const interactiveClass = isInteractive ? 'cursor-pointer hover:opacity-80 transition-all' : '';
 
-  if (user?.avatarUrl && !imgFailed) {
+  if (safeAvatar && !imgFailed) {
     return (
       <img
-        src={user.avatarUrl}
+        src={safeAvatar}
         alt={user?.fullName || 'User'}
         style={style}
         className={`${containerClass} object-cover ${interactiveClass}`}
         onClick={handleClick}
-        onError={() => setFailedUrl(user.avatarUrl)}
+        onError={() => setFailedUrl(safeAvatar)}
       />
     );
   }

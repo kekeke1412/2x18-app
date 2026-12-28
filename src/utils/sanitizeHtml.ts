@@ -8,6 +8,23 @@ function loadDOMPurify() {
   return domPurifyPromise;
 }
 
+const DEFAULT_ALLOWED_ELEMENTS = [
+  'span',
+  'p',
+  'b',
+  'i',
+  'strong',
+  'em',
+  'code',
+  'br',
+  'ul',
+  'ol',
+  'li',
+];
+
+// SEC-11: Default HTML sanitizer NEVER allows arbitrary inline `style` attributes.
+const DEFAULT_ALLOWED_ATTRIBUTES = ['class'];
+
 const MATH_ALLOWED_ELEMENTS = [
   'span',
   'math',
@@ -56,16 +73,76 @@ const MATH_ALLOWED_ATTRIBUTES = [
   'preserveAspectRatio',
 ];
 
+// Strict KaTeX-safe CSS property allowlist (blocks position:fixed, z-index, inset, url(), expression(), background-image)
+const KATEX_SAFE_CSS_PROPERTIES = new Set([
+  'height',
+  'width',
+  'min-width',
+  'max-width',
+  'top',
+  'bottom',
+  'left',
+  'right',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'padding',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'border',
+  'border-top',
+  'border-right',
+  'border-bottom',
+  'border-left',
+  'border-width',
+  'border-top-width',
+  'border-bottom-width',
+  'border-color',
+  'border-style',
+  'vertical-align',
+  'font-size',
+  'color',
+  'background-color',
+  'display',
+  'position',
+  'opacity',
+  'line-height',
+  'text-align',
+  'transform',
+]);
+
+const UNSAFE_CSS_VALUE_PATTERN = /url\s*\(|expression\s*\(|javascript:|@import|behavior\s*:|-moz-binding|\\/i;
+const SAFE_POSITION_VALUES = new Set(['relative', 'absolute', 'static']);
+
+export function sanitizeMathStyle(styleAttr: string): string {
+  if (!styleAttr || typeof styleAttr !== 'string') return '';
+  const kept: string[] = [];
+  for (const decl of styleAttr.split(';')) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+    const rawVal = decl.slice(colonIdx + 1).trim();
+    if (!prop || !rawVal) continue;
+    if (!KATEX_SAFE_CSS_PROPERTIES.has(prop)) continue;
+    if (UNSAFE_CSS_VALUE_PATTERN.test(rawVal)) continue;
+    if (prop === 'position' && !SAFE_POSITION_VALUES.has(rawVal.toLowerCase())) continue;
+    kept.push(`${prop}:${rawVal}`);
+  }
+  return kept.join(';');
+}
+
 /**
- * Sanitizes and inserts HTML into an element following the sanitize-untrusted-html guide:
- * Uses native Element.prototype.setHTML when available, otherwise lazy-loads DOMPurify
- * configured to match native Sanitizer behavior (ALLOW_ARIA_ATTR: false, ALLOW_DATA_ATTR: false, KEEP_CONTENT: false).
+ * Sanitizes and inserts general untrusted HTML (NO inline `style` allowed by default — SEC-11).
  */
 export async function safeSetHTML(
   el: HTMLElement | null,
   html: string,
-  customElements = MATH_ALLOWED_ELEMENTS,
-  customAttributes = MATH_ALLOWED_ATTRIBUTES
+  customElements = DEFAULT_ALLOWED_ELEMENTS,
+  customAttributes = DEFAULT_ALLOWED_ATTRIBUTES
 ) {
   if (!el) return;
 
@@ -88,6 +165,38 @@ export async function safeSetHTML(
     ALLOW_DATA_ATTR: false,
     KEEP_CONTENT: false,
   });
+}
+
+/**
+ * Dedicated sanitizer for KaTeX math HTML: allows KaTeX structural tags/SVG and filters
+ * every inline `style` attribute through a strict KaTeX-only CSS property allowlist (SEC-11).
+ */
+export async function safeSetMathHTML(el: HTMLElement | null, html: string) {
+  if (!el) return;
+  const DOMPurify = await loadDOMPurify();
+  const cleanHtml = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [...MATH_ALLOWED_ELEMENTS, '#text'],
+    ALLOWED_ATTR: MATH_ALLOWED_ATTRIBUTES,
+    ALLOW_ARIA_ATTR: false,
+    ALLOW_DATA_ATTR: false,
+    KEEP_CONTENT: false,
+  });
+
+  if (typeof document !== 'undefined') {
+    const template = document.createElement('template');
+    template.innerHTML = cleanHtml;
+    template.content.querySelectorAll('[style]').forEach((node) => {
+      const filtered = sanitizeMathStyle(node.getAttribute('style') || '');
+      if (filtered) {
+        node.setAttribute('style', filtered);
+      } else {
+        node.removeAttribute('style');
+      }
+    });
+    el.replaceChildren(template.content.cloneNode(true));
+  } else {
+    el.innerHTML = cleanHtml;
+  }
 }
 
 export function renderLatexString(latex: string, displayMode = false): string {

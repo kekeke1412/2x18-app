@@ -1,7 +1,6 @@
-import { get, runTransaction } from 'firebase/database';
+import { get, runTransaction, update } from 'firebase/database';
 import { store } from '../services/firebaseStore';
-import { archiveSeason } from '../services/seasonArchive.js';
-// @ts-nocheck
+import { buildSeasonArchiveUpdates } from '../services/seasonArchive.js';
 // src/pages/Gamification.jsx
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
@@ -9,33 +8,9 @@ import { db, ref } from '../firebase';
 import { uid } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from '../components/UserAvatar';
+import GlassDialog from '../components/ui/GlassDialog';
 import { useMembers, useContributions, useGamifTitles, useGamifAwards, useGamifSeasons } from '../hooks/useDomainQueries';
-
-/* ═══════════════════════════════════════════════════════════════
-   HỆ THỐNG RANK — 20 bậc (Đồng I→III … Tinh Anh I→III, Huyền Thoại, Cao Thủ)
-═══════════════════════════════════════════════════════════════ */
-const RANKS = [
-  { id:'d1', tier:'Đồng',       sub:'I',   min:0,           max:14_999,      color:'#b87333', glow:'rgba(184,115,51,0.55)', bg:'rgba(184,115,51,0.09)' },
-  { id:'d2', tier:'Đồng',       sub:'II',  min:15_000,      max:29_999,      color:'#c08840', glow:'rgba(192,136,64,0.55)', bg:'rgba(192,136,64,0.09)' },
-  { id:'d3', tier:'Đồng',       sub:'III', min:30_000,      max:49_999,      color:'#d09050', glow:'rgba(208,144,80,0.55)', bg:'rgba(208,144,80,0.09)' },
-  { id:'s1', tier:'Bạc',        sub:'I',   min:50_000,      max:79_999,      color:'#9ca3af', glow:'rgba(156,163,175,0.55)', bg:'rgba(156,163,175,0.08)' },
-  { id:'s2', tier:'Bạc',        sub:'II',  min:80_000,      max:109_999,     color:'#b0b7c0', glow:'rgba(176,183,192,0.55)', bg:'rgba(176,183,192,0.08)' },
-  { id:'s3', tier:'Bạc',        sub:'III', min:110_000,     max:149_999,     color:'#c8cfd8', glow:'rgba(200,207,216,0.55)', bg:'rgba(200,207,216,0.08)' },
-  { id:'g1', tier:'Vàng',       sub:'I',   min:150_000,     max:229_999,     color:'#fbbf24', glow:'rgba(251,191,36,0.55)',  bg:'rgba(251,191,36,0.08)' },
-  { id:'g2', tier:'Vàng',       sub:'II',  min:230_000,     max:309_999,     color:'#fcd34d', glow:'rgba(252,191,77,0.55)',  bg:'rgba(252,211,77,0.08)' },
-  { id:'g3', tier:'Vàng',       sub:'III', min:310_000,     max:399_999,     color:'#fde68a', glow:'rgba(253,230,138,0.55)', bg:'rgba(253,230,138,0.08)' },
-  { id:'p1', tier:'Bạch Kim',   sub:'I',   min:400_000,     max:529_999,     color:'#bfdbfe', glow:'rgba(191,219,254,0.5)',  bg:'rgba(191,219,254,0.06)' },
-  { id:'p2', tier:'Bạch Kim',   sub:'II',  min:530_000,     max:659_999,     color:'#c8e8ff', glow:'rgba(200,232,255,0.5)',  bg:'rgba(200,232,255,0.06)' },
-  { id:'p3', tier:'Bạch Kim',   sub:'III', min:660_000,     max:799_999,     color:'#ddf0ff', glow:'rgba(221,240,255,0.5)',  bg:'rgba(221,240,255,0.06)' },
-  { id:'k1', tier:'Kim Cương',  sub:'I',   min:800_000,     max:999_999,     color:'#38bdf8', glow:'rgba(56,189,248,0.6)',   bg:'rgba(56,189,248,0.08)' },
-  { id:'k2', tier:'Kim Cương',  sub:'II',  min:1_000_000,   max:1_199_999,   color:'#0ea5e9', glow:'rgba(14,165,233,0.6)',   bg:'rgba(14,165,233,0.08)' },
-  { id:'k3', tier:'Kim Cương',  sub:'III', min:1_200_000,   max:1_499_999,   color:'#7dd3fc', glow:'rgba(125,211,252,0.6)',  bg:'rgba(125,211,252,0.09)' },
-  { id:'e1', tier:'Tinh Anh',   sub:'I',   min:1_500_000,   max:1_999_999,   color:'#c084fc', glow:'rgba(192,132,252,0.6)',  bg:'rgba(192,132,252,0.09)' },
-  { id:'e2', tier:'Tinh Anh',   sub:'II',  min:2_000_000,   max:2_499_999,   color:'#a855f7', glow:'rgba(168,85,247,0.6)',   bg:'rgba(168,85,247,0.09)' },
-  { id:'e3', tier:'Tinh Anh',   sub:'III', min:2_500_000,   max:2_999_999,   color:'#d946ef', glow:'rgba(217,70,239,0.6)',   bg:'rgba(217,70,239,0.09)' },
-  { id:'hl', tier:'Huyền Thoại',sub:null,  min:3_000_000,   max:4_999_999,   color:'#fb923c', glow:'rgba(251,146,60,0.65)',  bg:'rgba(251,146,60,0.1)'  },
-  { id:'ct', tier:'Cao Thủ',    sub:null,  min:5_000_000,   max:Infinity,    color:'#fde047', glow:'rgba(253,224,71,0.7)',   bg:'rgba(253,224,71,0.1)'  },
-];
+import { RANKS, GAMIFICATION_RULES } from '../utils/gamificationConfig';
 
 const EMBLEMS = {
   'Đồng':'◈','Bạc':'◻','Vàng':'✦','Bạch Kim':'❋',
@@ -92,7 +67,7 @@ function Avatar({ m, size, isMe }: any) {
   return <UserAvatar user={m} size={size} isMe={isMe} />;
 }
 
-/* ── Leaderboard row ── */
+/* ── Leaderboard row (UI-08, UI-09, UI-13: theme-adaptive + WCAG AA contrast) ── */
 function LbRow({ m, i, currentUser }: any) {
   const isMe = m.id === currentUser?.id;
   const medals = ['🥇','🥈','🥉'];
@@ -102,21 +77,21 @@ function LbRow({ m, i, currentUser }: any) {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: i * 0.05 }}
-      style={{ display:'flex', alignItems:'center', gap:10, padding:'11px 16px',
-      borderBottom:'1px solid rgba(255,255,255,0.04)',
-      background: isMe ? 'rgba(59,130,246,0.06)' : 'transparent', transition:'background .15s' }}
-      onMouseEnter={e=>{ if(!isMe) e.currentTarget.style.background='rgba(255,255,255,0.025)'; }}
-      onMouseLeave={e=>{ if(!isMe) e.currentTarget.style.background=isMe?'rgba(59,130,246,0.06)':'transparent'; }}>
-      <div style={{ width:28, textAlign:'center', fontWeight:900, fontSize:13, flexShrink:0,
-        color: i<3 ? ['#fbbf24','#9ca3af','#b87333'][i] : '#374151' }}>
+      className={`flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-default)] transition-colors ${
+        isMe ? 'bg-[#1A73E8]/10' : 'hover:bg-[var(--bg-subtle)]/70'
+      }`}
+    >
+      <div className="w-7 text-center font-black text-xs shrink-0"
+        style={{ color: i < 3 ? ['#d97706','#64748b','#b45309'][i] : 'var(--text-secondary)' }}>
         {i < 3 ? medals[i] : `#${i+1}`}
       </div>
       <UserAvatar user={m} size={34} isMe={isMe} />
-      <div style={{ flex:1, minWidth:0 }}>
-        <div style={{ display:'flex', alignItems:'center', gap:5, flexWrap:'wrap' }}>
-          <span style={{ fontSize:13, fontWeight:700, color:isMe?'#60a5fa':'#e2e8f0',
-            overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:150 }}>{m.fullName}</span>
-          {isMe && <span style={{ fontSize:8, fontWeight:900, color:'#3b82f6', letterSpacing:1 }}>BẠN</span>}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className={`text-xs sm:text-sm font-bold truncate max-w-[160px] ${isMe ? 'text-[var(--semantic-blue-text)]' : 'text-[var(--text-primary)]'}`}>
+            {m.fullName}
+          </span>
+          {isMe && <span className="text-[9px] font-black text-[var(--semantic-blue-text)] tracking-wider">BẠN</span>}
           {m.myTitles.map(t => (
             <span key={t.id} title={t.desc}
               style={{ fontSize:9, padding:'1px 6px', borderRadius:4, fontWeight:700,
@@ -125,12 +100,13 @@ function LbRow({ m, i, currentUser }: any) {
             </span>
           ))}
         </div>
-        <div style={{ fontSize:10, color:'#374151', marginTop:1 }}>{m.mssv}</div>
+        <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 tabular-nums">{m.mssv}</div>
       </div>
-      <div style={{ display:'flex', alignItems:'center', gap:8, flexShrink:0 }}>
+      <div className="flex items-center gap-2 shrink-0 pr-1">
         <RankBadge pts={m.points} size="sm" />
-        <span style={{ fontSize:15, fontWeight:900, minWidth:38, textAlign:'right',
-          color:m.rankInfo.color, textShadow:`0 0 12px ${m.rankInfo.glow}` }}>{m.points}</span>
+        <span className="text-sm font-black min-w-[44px] text-right tabular-nums text-[var(--text-primary)]">
+          {m.points}
+        </span>
       </div>
     </motion.div>
   );
@@ -215,22 +191,35 @@ export default function Gamification() {
   const handleResetSeason = () => runAdmin(async () => {
     if (!seasonName.trim()) return;
     const season = { id: uid(), name: seasonName.trim(), createdAt: new Date().toISOString(), createdBy: currentUser?.fullName || 'Admin' };
-    // If rules do not grant this admin transaction, fail without resetting any data.
-    await get(ref(db));
-    const result = await runTransaction(ref(db), root => archiveSeason(root, season), { applyLocally: false });
-    if (!result.committed) throw new Error('Chưa thể lưu trọn vẹn mùa giải. Điểm hiện tại được giữ nguyên.');
+    // Read only allowed sub-paths and apply atomic multi-path update (no root '/' read/write needed).
+    const [seasonsSnap, contribSnap, awardsSnap, titlesSnap] = await Promise.all([
+      get(ref(db, 'gamif_seasons')),
+      get(ref(db, '2x18_contributions')),
+      get(ref(db, 'gamif_awards')),
+      get(ref(db, 'gamif_titles')),
+    ]);
+    const updates = buildSeasonArchiveUpdates(
+      {
+        seasons: seasonsSnap.val() || {},
+        contributions: contribSnap.val() || {},
+        awards: awardsSnap.val() || {},
+        titles: titlesSnap.val() || {},
+      },
+      season
+    );
+    await update(ref(db), updates);
     setSeasonName(''); setConfirmReset(false); setShowAdmin(false);
   });
 
-  /* ──────────────────── INPUT STYLE ──────────────────── */
+  /* ──────────────────── INPUT STYLE (UI-08: theme-adaptive CSS vars) ──────────────────── */
   const inputSt = {
-    width:'100%', padding:'8px 11px', borderRadius:8, boxSizing: 'border-box' as any,
-    background:'#09090b', border:'1px solid #27272a', color:'#e4e4e7', fontSize:12,
+    width:'100%', padding:'9px 12px', borderRadius:10, boxSizing: 'border-box' as any,
+    background:'var(--bg-subtle)', border:'1px solid var(--border-default)', color:'var(--text-primary)', fontSize:13,
     outline:'none',
   };
   const btnPrimary = {
-    width:'100%', padding:'9px', borderRadius:8, background:'#1d4ed8',
-    border:'none', color:'#fff', fontSize:12, fontWeight:800, cursor:'pointer',
+    width:'100%', padding:'10px', borderRadius:10, background:'var(--google-blue)',
+    border:'none', color:'#fff', fontSize:13, fontWeight:800, cursor:'pointer',
   };
 
   /* ══════════════════════════════════════════════════════
@@ -242,60 +231,45 @@ export default function Gamification() {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.4 }}
-      style={{ height:'100%', display:'flex', flexDirection:'column', overflow:'hidden',
-      background:'#09090b', color:'#e4e4e7', fontFamily:"'Segoe UI', system-ui, sans-serif", position:'relative' }}
+      className="h-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] relative"
     >
 
-      {adminError && <div role="alert" className="p-4 text-red-300">{adminError}</div>}
-      {/* ambient bg glow */}
-      <div aria-hidden style={{ position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden', zIndex:0 }}>
-        <div style={{ position:'absolute', top:'-20%', left:'-10%', width:520, height:520, borderRadius:'50%',
-          background:'radial-gradient(circle, rgba(124,58,237,0.06) 0%, transparent 70%)' }}/>
-        <div style={{ position:'absolute', bottom:'-15%', right:'-8%', width:460, height:460, borderRadius:'50%',
-          background:'radial-gradient(circle, rgba(14,165,233,0.06) 0%, transparent 70%)' }}/>
-        <div style={{ position:'absolute', top:'40%', right:'25%', width:300, height:300, borderRadius:'50%',
-          background:'radial-gradient(circle, rgba(251,146,60,0.04) 0%, transparent 70%)' }}/>
-      </div>
+      {adminError && <div role="alert" className="p-4 text-[var(--semantic-red-text)] font-semibold">{adminError}</div>}
 
-      {/* ── HEADER ── */}
-      <div style={{ position:'relative', zIndex:1, padding:'13px 22px',
-        borderBottom:'1px solid rgba(255,255,255,0.06)', flexShrink:0,
-        background:'rgba(9,9,11,0.92)', backdropFilter:'blur(8px)' }}>
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12, flexWrap:'wrap' }}>
+      {/* ── HEADER (UI-08 & UI-09: theme-adaptive + >=4.5:1 contrast) ── */}
+      <div className="relative z-10 px-4 sm:px-6 py-3.5 border-b border-[var(--border-default)] shrink-0 glass-nav">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h1 style={{ margin:0, fontSize:19, fontWeight:900, letterSpacing:'-0.02em',
-              background:'linear-gradient(120deg,#fbbf24 0%,#f97316 50%,#ec4899 100%)',
-              WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>
-              ⚜ Chiến Tích & Vinh Danh
+            <h1 className="m-0 text-lg sm:text-xl font-black tracking-tight text-[var(--text-primary)]">
+              ⚜ Chiến Tích &amp; Vinh Danh
             </h1>
-            <p style={{ margin:'2px 0 0', fontSize:10, color:'#52525b', letterSpacing:'0.03em' }}>
+            <p className="mt-0.5 text-[11px] font-semibold text-[var(--text-secondary)] tracking-wider">
               HỆ THỐNG RANK · NHÓM 2X18 · LIVE
             </p>
           </div>
-          <div style={{ display:'flex', alignItems:'center', gap:7 }}>
+          <div className="flex items-center gap-2 flex-wrap">
             {canAdmin && (
-              <button onClick={() => setShowAdmin(true)} style={{ padding:'6px 12px', fontSize:10, fontWeight:800,
-                color:'#fb923c', border:'1px solid rgba(251,146,60,0.28)', borderRadius:8,
-                background:'rgba(251,146,60,0.06)', cursor:'pointer', letterSpacing:'0.04em' }}>
+              <button type="button" onClick={() => setShowAdmin(true)}
+                className="px-3 py-1.5 text-xs font-extrabold text-[var(--semantic-yellow-text)] border border-amber-500/40 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 transition-colors">
                 ⚙ QUẢN LÝ
               </button>
             )}
-            <div style={{ display:'flex', background:'#111113', border:'1px solid #1f1f23', borderRadius:10, overflow:'hidden' }}>
+            <div className="flex bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-xl p-0.5 overflow-x-auto">
               {[['current','Kỳ này'],['history','Lịch sử'],['titles','Danh hiệu'],['howto','Cách tính']].map(([v,l]) => (
-                <button key={v} onClick={() => setTab(v)} style={{
-                  padding:'6px 11px', fontSize:10, fontWeight:800, letterSpacing:'0.03em',
-                  cursor:'pointer', border:'none', outline:'none', transition:'all .2s',
-                  background: tab===v ? '#2563eb' : 'transparent',
-                  color: tab===v ? '#fff' : '#52525b',
-                }}>{l}</button>
+                <button type="button" key={v} onClick={() => setTab(v)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                    tab===v
+                      ? 'bg-[#1A73E8] text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}>{l}</button>
               ))}
             </div>
           </div>
         </div>
       </div>
 
-      {/* ── BODY ── */}
-      <div style={{ flex:1, overflowY:'auto', padding:'18px 22px', position:'relative', zIndex:1 }}>
+      {/* ── BODY (UI-05 & UI-13: extra bottom padding clears MobileBottomTabBar & FAB) ── */}
+      <div className="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-6 pt-5 pb-32 lg:pb-12 relative z-10">
         <AnimatePresence mode="wait">
           <motion.div
             key={tab}
@@ -321,18 +295,18 @@ export default function Gamification() {
                   display:'flex', gap:18, alignItems:'center', flexWrap:'wrap' }}>
                   <UserAvatar user={me} size={54} isMe />
                   <div style={{ flex:1, minWidth:200 }}>
-                    <div style={{ fontSize:10, color:'#52525b', fontWeight:800, letterSpacing:'0.08em', marginBottom:5 }}>RANK CỦA BẠN</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] font-extrabold tracking-wider mb-1.5">RANK CỦA BẠN</div>
                     <RankBadge pts={me.points} size="lg" />
-                    <div style={{ marginTop:9, display:'flex', alignItems:'center', gap:7 }}>
-                      <div style={{ flex:1, height:5, background:'rgba(255,255,255,0.06)', borderRadius:99, overflow:'hidden' }}>
+                    <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+                      <div className="flex-1 min-w-[100px] h-1.5 bg-[var(--bg-subtle)] rounded-full overflow-hidden">
                         <motion.div 
                           initial={{ width: 0 }}
                           animate={{ width: `${me.progress}%` }}
                           style={{ height:'100%', borderRadius:99, transition:'width .6s ease',
                           background:`linear-gradient(90deg, ${me.rankInfo.color}aa, ${me.rankInfo.color})` }}/>
                       </div>
-                      <span style={{ fontSize:9, color:'#52525b', fontWeight:700 }}>{me.progress}%</span>
-                      {next && <span style={{ fontSize:9, color:'#3f3f46' }}>→ {next.sub?`${next.tier} ${next.sub}`:next.tier} ({next.min - me.points} điểm)</span>}
+                      <span className="text-[11px] text-[var(--text-secondary)] font-bold tabular-nums">{me.progress}%</span>
+                      {next && <span className="text-[11px] text-[var(--text-secondary)]">→ {next.sub?`${next.tier} ${next.sub}`:next.tier} ({next.min - me.points} điểm)</span>}
                     </div>
                     {me.myTitles.length > 0 && (
                       <div style={{ marginTop:7, display:'flex', gap:5, flexWrap:'wrap' }}>
@@ -345,10 +319,9 @@ export default function Gamification() {
                       </div>
                     )}
                   </div>
-                  <div style={{ textAlign:'right' }}>
-                    <div style={{ fontSize:40, fontWeight:900, lineHeight:1, color:me.rankInfo.color,
-                      textShadow:`0 0 24px ${me.rankInfo.glow}` }}>{me.points}</div>
-                    <div style={{ fontSize:10, color:'#52525b', marginTop:2 }}>điểm · #{myRank} / {ranked.length}</div>
+                  <div className="text-right">
+                    <div className="text-4xl font-black leading-none tabular-nums text-[var(--text-primary)]">{me.points}</div>
+                    <div className="text-xs text-[var(--text-secondary)] mt-1 font-semibold">điểm · #{myRank} / {ranked.length}</div>
                   </div>
                 </motion.div>
               );
@@ -356,33 +329,28 @@ export default function Gamification() {
 
             {/* Top 3 podium */}
             {ranked.length >= 3 && (
-              <div style={{ marginBottom:14, padding:'18px 20px', borderRadius:16,
-                background:'linear-gradient(180deg,#111113,#0f0f11)',
-                border:'1px solid rgba(255,255,255,0.05)',
-                display:'grid', gridTemplateColumns:'1fr 1.15fr 1fr', gap:10 }}>
+              <div className="mb-4 p-4 sm:p-5 rounded-2xl glass grid grid-cols-3 gap-2.5">
                 {[ranked[1], ranked[0], ranked[2]].map((m, ci) => {
                   if (!m) return <div key={ci}/>;
                   const isMe  = m.id === currentUser?.id;
                   const meds  = ['🥈','🥇','🥉'];
                   const hts   = [56,72,46];
                   const podGrd = [
-                    'linear-gradient(to top,rgba(160,160,176,0.22),transparent)',
-                    'linear-gradient(to top,rgba(251,191,36,0.25),transparent)',
-                    'linear-gradient(to top,rgba(184,115,51,0.2),transparent)',
+                    'linear-gradient(to top,rgba(148,163,184,0.28),transparent)',
+                    'linear-gradient(to top,rgba(251,191,36,0.28),transparent)',
+                    'linear-gradient(to top,rgba(184,115,51,0.25),transparent)',
                   ];
-                  const podBdr = ['rgba(160,160,176,0.3)','rgba(251,191,36,0.35)','rgba(184,115,51,0.28)'];
+                  const podBdr = ['rgba(148,163,184,0.4)','rgba(251,191,36,0.45)','rgba(184,115,51,0.35)'];
                   return (
                     <div key={m.id} style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:5,
                       marginTop: ci===1 ? 0 : 14 }}>
                       <UserAvatar user={m} size={ci===1?50:38} isMe={isMe} />
-                      <div style={{ textAlign:'center' }}>
-                        <div style={{ fontSize:11, fontWeight:700, color:isMe?'#60a5fa':'#d4d4d8',
-                          overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:90 }}>
+                      <div className="text-center">
+                        <div className={`text-xs font-bold truncate max-w-[96px] ${isMe ? 'text-[var(--semantic-blue-text)]' : 'text-[var(--text-primary)]'}`}>
                           {m.fullName?.split(' ').pop() || '??'}
                         </div>
                         <RankBadge pts={m.points} size="sm" />
-                        <div style={{ fontSize:14, fontWeight:900, marginTop:2,
-                          color:m.rankInfo.color, textShadow:`0 0 10px ${m.rankInfo.glow}` }}>{m.points}</div>
+                        <div className="text-sm font-black mt-0.5 tabular-nums text-[var(--text-primary)]">{m.points}</div>
                       </div>
                       <div style={{ width:'100%', height:hts[ci], borderRadius:'8px 8px 0 0',
                         background:podGrd[ci], border:`1px solid ${podBdr[ci]}`, borderBottom:'none',
@@ -396,63 +364,61 @@ export default function Gamification() {
             )}
 
             {/* Full list */}
-            <div style={{ background:'#111113', border:'1px solid rgba(255,255,255,0.05)', borderRadius:16, overflow:'hidden' }}>
+            <div className="glass overflow-hidden">
               {ranked.map((m, i) => <LbRow key={m.id} m={m} i={i} currentUser={currentUser} />)}
             </div>
           </>
         )}
 
-        {/* ════════ HISTORY ════════ */}
+        {/* ════════ HISTORY (UI-08 & UI-09: theme-adaptive) ════════ */}
         {tab === 'history' && (
           <div>
             {seasons.length === 0 ? (
-              <div style={{ textAlign:'center', padding:'52px 0', color:'#3f3f46' }}>
-                <div style={{ fontSize:36, marginBottom:10 }}>📭</div>
-                <div style={{ fontSize:13 }}>Chưa có kỳ học nào được lưu</div>
-                {canAdmin && <div style={{ fontSize:11, marginTop:4, color:'#27272a' }}>Vào "Quản lý → Reset kỳ" để lưu kỳ hiện tại</div>}
+              <div className="text-center py-14 text-[var(--text-secondary)]">
+                <div className="text-4xl mb-2.5">📭</div>
+                <div className="text-sm font-medium">Chưa có kỳ học nào được lưu</div>
+                {canAdmin && <div className="text-xs mt-1 text-[var(--text-muted)]">Vào &quot;Quản lý → Reset kỳ&quot; để lưu kỳ hiện tại</div>}
               </div>
             ) : (
               <>
-                <div style={{ display:'flex', gap:8, marginBottom:16, flexWrap:'wrap' }}>
+                <div className="flex gap-2 mb-4 flex-wrap">
                   {seasons.map(s => (
-                    <button key={s.id} onClick={() => setSelSeason(s.id === selSeason ? null : s.id)} style={{
-                      padding:'9px 14px', borderRadius:10, fontSize:12, fontWeight:700, cursor:'pointer',
-                      background: selSeason===s.id ? 'rgba(37,99,235,0.18)' : 'rgba(255,255,255,0.03)',
-                      border:`1px solid ${selSeason===s.id ? 'rgba(37,99,235,0.5)' : 'rgba(255,255,255,0.07)'}`,
-                      color: selSeason===s.id ? '#60a5fa' : '#71717a', transition:'all .2s',
-                    }}>
-                      📅 {s.name}
-                      <div style={{ fontSize:9, fontWeight:400, color:'#3f3f46', marginTop:2 }}>
+                    <button type="button" key={s.id} onClick={() => setSelSeason(s.id === selSeason ? null : s.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all text-left ${
+                        selSeason===s.id
+                          ? 'bg-[#1A73E8]/15 border-[#1A73E8]/50 text-[var(--semantic-blue-text)]'
+                          : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}>
+                      <div>📅 {s.name}</div>
+                      <div className="text-[10px] font-normal text-[var(--text-secondary)] mt-0.5">
                         {new Date(s.createdAt).toLocaleDateString('vi-VN')} · {s.createdBy}
                       </div>
                     </button>
                   ))}
                 </div>
                 {selSeason ? (
-                  <div style={{ background:'#111113', border:'1px solid rgba(255,255,255,0.05)', borderRadius:16, overflow:'hidden' }}>
-                    <div style={{ padding:'11px 16px', borderBottom:'1px solid rgba(255,255,255,0.05)',
-                      background:'rgba(255,255,255,0.02)', fontSize:12, fontWeight:800, color:'#a1a1aa' }}>
+                  <div className="glass overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[var(--border-default)] bg-[var(--bg-subtle)]/60 text-xs font-extrabold text-[var(--text-secondary)]">
                       {seasons.find(s=>s.id===selSeason)?.name} — Snapshot cuối kỳ
                     </div>
                     {seasonRanked.map((m, i) => {
                       const isMe = m.id === currentUser?.id;
                       const medals = ['🥇','🥈','🥉'];
                       return (
-                        <div key={m.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'11px 16px',
-                          borderBottom:'1px solid rgba(255,255,255,0.04)',
-                          background: isMe?'rgba(59,130,246,0.05)':'transparent' }}>
-                          <div style={{ width:28, textAlign:'center', fontWeight:900, fontSize:13, flexShrink:0,
-                            color: i<3?['#fbbf24','#9ca3af','#b87333'][i]:'#374151' }}>
+                        <div key={m.id} className={`flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-default)] ${
+                          isMe ? 'bg-[#1A73E8]/10' : ''
+                        }`}>
+                          <div className="w-7 text-center font-black text-xs shrink-0"
+                            style={{ color: i<3 ? ['#d97706','#64748b','#b45309'][i] : 'var(--text-secondary)' }}>
                             {i<3 ? medals[i] : `#${i+1}`}
                           </div>
                           <Avatar m={m} size={32} isMe={isMe} />
-                          <div style={{ flex:1, minWidth:0 }}>
-                            <div style={{ fontSize:13, fontWeight:700, color:isMe?'#60a5fa':'#d4d4d8',
-                              overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                              {m.fullName} {isMe&&<span style={{fontSize:8,color:'#3b82f6',fontWeight:900}}> BẠN</span>}
+                          <div className="flex-1 min-w-0">
+                            <div className={`text-sm font-bold truncate ${isMe ? 'text-[var(--semantic-blue-text)]' : 'text-[var(--text-primary)]'}`}>
+                              {m.fullName} {isMe && <span className="text-[9px] text-[var(--semantic-blue-text)] font-black">BẠN</span>}
                             </div>
                             {m.myTitles.length>0 && (
-                              <div style={{ display:'flex', gap:4, marginTop:2, flexWrap:'wrap' }}>
+                              <div className="flex gap-1 mt-0.5 flex-wrap">
                                 {m.myTitles.map(t => t && (
                                   <span key={t.id} style={{ fontSize:9, padding:'1px 5px', borderRadius:4,
                                     background:`${t.color}18`, border:`1px solid ${t.color}44`, color:t.color, fontWeight:700 }}>
@@ -462,17 +428,16 @@ export default function Gamification() {
                               </div>
                             )}
                           </div>
-                          <div style={{ display:'flex', alignItems:'center', gap:8, flexShrink:0 }}>
+                          <div className="flex items-center gap-2 shrink-0">
                             <RankBadge pts={m.points} size="sm" />
-                            <span style={{ fontSize:15, fontWeight:900, minWidth:36, textAlign:'right',
-                              color:m.rankInfo.color }}>{m.points}</span>
+                            <span className="text-sm font-black min-w-[40px] text-right tabular-nums text-[var(--text-primary)]">{m.points}</span>
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div style={{ textAlign:'center', padding:'28px 0', color:'#3f3f46', fontSize:12 }}>
+                  <div className="text-center py-8 text-[var(--text-secondary)] text-xs">
                     Chọn một kỳ học để xem bảng xếp hạng
                   </div>
                 )}
@@ -485,46 +450,46 @@ export default function Gamification() {
         {tab === 'titles' && (
           <div>
             {titles.length === 0 ? (
-              <div style={{ textAlign:'center', padding:'52px 0', color:'#3f3f46' }}>
-                <div style={{ fontSize:36, marginBottom:10 }}>🏅</div>
-                <div style={{ fontSize:13 }}>Chưa có danh hiệu nào được tạo</div>
-                {canAdmin && <div style={{ fontSize:11, marginTop:4, color:'#27272a' }}>Vào "Quản lý" để thêm danh hiệu</div>}
+              <div className="text-center py-14 text-[var(--text-secondary)]">
+                <div className="text-4xl mb-2.5">🏅</div>
+                <div className="text-sm font-medium">Chưa có danh hiệu nào được tạo</div>
+                {canAdmin && <div className="text-xs mt-1 text-[var(--text-muted)]">Vào &quot;Quản lý&quot; để thêm danh hiệu</div>}
               </div>
             ) : (
-              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))', gap:12 }}>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
                 {titles.filter(t => !t.archived).map(t => {
                   const holders = Object.entries(awards)
                     .filter(([, tids]) => toArr(tids).includes(t.id))
                     .map(([uid]) => activeMembers.find(m => m.id === uid))
                     .filter(Boolean);
                   return (
-                    <div key={t.id} style={{ padding:'16px', borderRadius:14,
-                      background:`${t.color}08`, border:`1px solid ${t.color}35`,
-                      boxShadow:`0 0 16px ${t.color}18` }}>
-                      <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8 }}>
-                        <span style={{ fontSize:28 }}>{t.icon}</span>
+                    <div key={t.id} className="p-4 rounded-2xl border" style={{
+                      background:`${t.color}0D`, borderColor:`${t.color}44`,
+                    }}>
+                      <div className="flex items-center gap-2.5 mb-2">
+                        <span className="text-3xl">{t.icon}</span>
                         <div>
-                          <div style={{ fontSize:14, fontWeight:900, color:t.color }}>{t.name}</div>
-                          <div style={{ fontSize:10, color:'#3f3f46', fontWeight:600 }}>Danh hiệu độc quyền</div>
+                          <div className="text-sm font-black text-[var(--text-primary)]">{t.name}</div>
+                          <div className="text-[11px] text-[var(--text-secondary)] font-semibold">Danh hiệu độc quyền</div>
                         </div>
                       </div>
-                      {t.desc && <div style={{ fontSize:12, color:'#71717a', marginBottom:10, lineHeight:1.55 }}>{t.desc}</div>}
+                      {t.desc && <div className="text-xs text-[var(--text-secondary)] mb-2.5 leading-relaxed">{t.desc}</div>}
                       {holders.length > 0 ? (
                         <div>
-                          <div style={{ fontSize:9, color:'#3f3f46', fontWeight:800, letterSpacing:'0.06em', marginBottom:5, textTransform:'uppercase' }}>
+                          <div className="text-[10px] text-[var(--text-secondary)] font-extrabold tracking-wider mb-1.5 uppercase">
                             Người sở hữu ({holders.length})
                           </div>
-                          <div style={{ display:'flex', gap:4, flexWrap:'wrap' }}>
+                          <div className="flex gap-1.5 flex-wrap">
                             {holders.map(m => (
-                              <div key={m.id} style={{ display:'flex', alignItems:'center', gap:4, padding:'2px 7px', borderRadius:6, background:'rgba(255,255,255,0.04)' }}>
+                              <div key={m.id} className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)]">
                                 <Avatar m={m} size={16} />
-                                <span style={{ fontSize:11, color:'#d4d4d8' }}>{m.fullName?.split(' ').pop() || '??'}</span>
+                                <span className="text-xs font-medium text-[var(--text-primary)]">{m.fullName?.split(' ').pop() || '??'}</span>
                               </div>
                             ))}
                           </div>
                         </div>
                       ) : (
-                        <div style={{ fontSize:11, color:'#27272a' }}>Chưa ai sở hữu</div>
+                        <div className="text-xs text-[var(--text-secondary)]">Chưa ai sở hữu</div>
                       )}
                     </div>
                   );
@@ -537,59 +502,45 @@ export default function Gamification() {
         {/* ════════ HOW TO ════════ */}
         {tab === 'howto' && (
           <div>
-            <h3 style={{ margin:'0 0 12px', fontSize:13, fontWeight:900, color:'#a1a1aa', letterSpacing:'0.06em', textTransform:'uppercase' }}>
+            <h3 className="m-0 mb-3 text-xs font-black text-[var(--text-secondary)] tracking-wider uppercase">
               Bảng Hạng — 20 Bậc
             </h3>
-            <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(145px,1fr))', gap:7, marginBottom:24 }}>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-2 mb-6">
               {RANKS.map(r => (
-                <div key={r.id} style={{ padding:'9px 12px', borderRadius:10, background:r.bg, border:`1px solid ${r.glow}`,
-                  display:'flex', alignItems:'center', gap:7 }}>
+                <div key={r.id} style={{ padding:'9px 12px', borderRadius:12, background:r.bg, border:`1px solid ${r.glow}`,
+                  display:'flex', alignItems:'center', gap:8 }}>
                   <span style={{ fontSize:15, color:r.color }}>{EMBLEMS[r.tier]||'◆'}</span>
                   <div>
-                    <div style={{ fontSize:11, fontWeight:800, color:r.color }}>{r.tier}{r.sub?` ${r.sub}`:''}</div>
-                    <div style={{ fontSize:9, color:'#3f3f46' }}>{r.min}–{r.max===Infinity?'∞':r.max} điểm</div>
+                    <div className="text-xs font-extrabold text-[var(--text-primary)]">{r.tier}{r.sub?` ${r.sub}`:''}</div>
+                    <div className="text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">{r.min}–{r.max===Infinity?'∞':r.max} điểm</div>
                   </div>
                 </div>
               ))}
             </div>
-            <h3 style={{ margin:'0 0 12px', fontSize:13, fontWeight:900, color:'#a1a1aa', letterSpacing:'0.06em', textTransform:'uppercase' }}>
+            <h3 className="m-0 mb-3 text-xs font-black text-[var(--text-secondary)] tracking-wider uppercase">
               Cách Tích Điểm
             </h3>
-            <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
-              {[
-                // ── Cộng điểm
-                ['+1,000', '📄','Upload tài liệu môn học'],
-                ['+1,000', '📊','Đăng báo cáo tổng kết'],
-                ['+500',   '📚','Tạo học phần Vocabulary mới'],
-                ['+1,000', '💯','Hoàn thành Quiz đạt 100%'],
-                ['+500',   '🧠','Đạt cấp độ "Nhớ sâu" (Lv 6) cho 1 từ'],
-                ['+1,000', '⭐','Tài liệu được đánh giá 5 sao'],
-                ['+500',   '✅','Điểm danh buổi họp SME (1 lần/buổi)'],
-                ['+500',   '⏰','Hoàn thành task đúng hạn'],
-                ['+1,000', '📈','Tiến độ môn học đạt 100%'],
-                ['+200',   '🗳️','Tham gia bình chọn nhóm'],
-                ['+10,000','🎓','Tổ chức buổi học nhóm thành công'],
-                ['+2,500', '💡','Chia sẻ kinh nghiệm học tập được upvote'],
-                // ── Trừ điểm
-                ['-2,000', '⏱️','Nộp task trễ hạn (mỗi lần trễ)'],
-                ['-5,000', '🚫','Vắng không phép buổi họp bắt buộc'],
-                ['-1,000', '⚠️','Bị nhắc nhở vi phạm quy định nhóm'],
-              ].map(([pts, icon, action]) => {
-                const isNeg = pts.startsWith('-');
+            <div className="flex flex-col gap-2">
+              {GAMIFICATION_RULES.map(rule => {
+                const isNeg = rule.amount < 0;
                 return (
-                  <div key={action} style={{ display:'flex', alignItems:'center', gap:12, padding:'11px 14px',
-                    borderRadius:10,
-                    background: isNeg ? 'rgba(239,68,68,0.04)' : 'rgba(255,255,255,0.025)',
-                    border: isNeg ? '1px solid rgba(239,68,68,0.12)' : '1px solid rgba(255,255,255,0.05)' }}>
-                    <span style={{ fontSize:18 }}>{icon}</span>
-                    <span style={{ flex:1, fontSize:12, color: isNeg ? '#fca5a5' : '#d4d4d8' }}>{action}</span>
-                    <span style={{ fontSize:14, fontWeight:900, color: isNeg ? '#f87171' : '#4ade80' }}>{pts}</span>
+                  <div key={rule.key} className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${
+                    isNeg
+                      ? 'bg-red-500/8 border-red-500/25'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
+                  }`}>
+                    <span className="text-lg shrink-0">{rule.icon}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className={`text-xs font-bold ${isNeg ? 'text-[var(--semantic-red-text)]' : 'text-[var(--text-primary)]'}`}>{rule.action}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">{rule.note}</div>
+                    </div>
+                    <span className={`text-sm font-black tabular-nums shrink-0 ${isNeg ? 'text-[var(--semantic-red-text)]' : 'text-[var(--semantic-green-text)]'}`}>{rule.pts}</span>
                   </div>
                 );
               })}
             </div>
-            <div style={{ marginTop:12, padding:'10px 14px', borderRadius:10, background:'rgba(251,191,36,0.04)', border:'1px solid rgba(251,191,36,0.12)', fontSize:11, color:'#a16207', lineHeight:1.6 }}>
-              💡 <strong style={{color:'#fbbf24'}}>Lưu ý:</strong> Điểm âm được trừ trực tiếp vào tổng điểm cống hiến. Hãy hoàn thành task đúng hạn và tham gia đầy đủ các buổi họp!
+            <div className="mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-[var(--text-secondary)] leading-relaxed">
+              💡 <strong className="text-[var(--semantic-yellow-text)]">Lưu ý:</strong> Mọi quy tắc trên đồng bộ trực tiếp với hệ thống tính điểm tự động (chống cộng lặp vô hạn). Các khoản thưởng/phạt đặc biệt khác do Ban Điều Hành (Core Team) cộng/trừ thủ công.
             </div>
           </div>
         )}
@@ -597,47 +548,32 @@ export default function Gamification() {
         </AnimatePresence>
       </div>
 
-      {/* ══════════ ADMIN MODAL ══════════ */}
-      <AnimatePresence>
-        {showAdmin && canAdmin && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            style={{ position:'fixed', inset:0, zIndex:1000, display:'flex', alignItems:'center', justifyContent:'center',
-            background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)' }}
-            onClick={e => { if(e.target===e.currentTarget){setShowAdmin(false);setConfirmReset(false);} }}>
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              style={{ width:'min(520px,94vw)', maxHeight:'82vh', overflowY:'auto',
-              background:'#111113', border:'1px solid rgba(255,255,255,0.09)', borderRadius:18, padding:'22px' }}>
-
-            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:16 }}>
-              <h2 style={{ margin:0, fontSize:15, fontWeight:900, color:'#e4e4e7' }}>⚙ Quản lý Gamification</h2>
-              <button onClick={()=>{setShowAdmin(false);setConfirmReset(false);}}
-                style={{ background:'none', border:'none', color:'#52525b', fontSize:18, cursor:'pointer' }}>✕</button>
-            </div>
-
+      {/* ══════════ ADMIN MODAL via GlassDialog Top Layer (UI-02, UI-08, UI-10) ══════════ */}
+      <GlassDialog
+        open={Boolean(showAdmin && canAdmin)}
+        onClose={() => { setShowAdmin(false); setConfirmReset(false); }}
+        title="⚙ Quản lý Gamification"
+        maxWidthClass="max-w-lg"
+      >
+        <div>
             {/* modal tabs */}
-            <div style={{ display:'flex', gap:3, marginBottom:18, background:'#09090b', borderRadius:9, padding:3 }}>
+            <div className="flex gap-1 mb-4 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-xl p-1">
               {[['award','🏅 Trao danh hiệu'],['titles','✏️ Quản lý danh hiệu'],['season','🔄 Reset kỳ']].map(([v,l]) => (
-                <button key={v} onClick={()=>setATab(v)} style={{
-                  flex:1, padding:'7px 6px', fontSize:10, fontWeight:800, borderRadius:7, border:'none', cursor:'pointer',
-                  background: aTab===v ? '#1d4ed8' : 'transparent',
-                  color: aTab===v ? '#fff' : '#52525b', transition:'all .2s',
-                }}>{l}</button>
+                <button type="button" key={v} onClick={()=>setATab(v)}
+                  className={`flex-1 py-2 px-2 text-xs font-extrabold rounded-lg transition-all ${
+                    aTab===v
+                      ? 'bg-[#1A73E8] text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}>{l}</button>
               ))}
             </div>
 
             {/* ─── Award tab ─── */}
             {aTab === 'award' && (
               <div>
-                <div style={{ padding:14, background:'rgba(255,255,255,0.025)', borderRadius:10,
-                  border:'1px solid rgba(255,255,255,0.06)', marginBottom:14 }}>
-                  <div style={{ fontSize:11, fontWeight:800, color:'#71717a', marginBottom:10 }}>Trao danh hiệu cho thành viên</div>
-                  <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
+                <div className="p-3.5 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-default)] mb-3.5">
+                  <div className="text-xs font-extrabold text-[var(--text-secondary)] mb-2.5">Trao danh hiệu cho thành viên</div>
+                  <div className="flex flex-col gap-2">
                     <select value={awardForm.userId} onChange={e=>setAwardForm(f=>({...f,userId:e.target.value}))} style={inputSt}>
                       <option value="">Chọn thành viên…</option>
                       {activeMembers.map(m=><option key={m.id} value={m.id}>{m.fullName} ({m.mssv})</option>)}
@@ -646,11 +582,11 @@ export default function Gamification() {
                       <option value="">Chọn danh hiệu…</option>
                       {titles.filter(t => !t.archived).map(t=><option key={t.id} value={t.id}>{t.icon} {t.name}</option>)}
                     </select>
-                    <button onClick={handleAward} style={btnPrimary}>Trao danh hiệu</button>
+                    <button type="button" onClick={handleAward} style={btnPrimary}>Trao danh hiệu</button>
                   </div>
                 </div>
-                <div style={{ fontSize:11, fontWeight:800, color:'#52525b', marginBottom:7, letterSpacing:'0.04em' }}>DANH HIỆU ĐÃ TRAO</div>
-                <div style={{ display:'flex', flexDirection:'column', gap:5, maxHeight:200, overflowY:'auto' }}>
+                <div className="text-[11px] font-extrabold text-[var(--text-secondary)] mb-2 tracking-wider uppercase">DANH HIỆU ĐÃ TRAO</div>
+                <div className="flex flex-col gap-1.5 max-h-52 overflow-y-auto custom-scrollbar">
                   {Object.entries(awards).flatMap(([uid, tids]) => {
                     const m = activeMembers.find(x=>x.id===uid);
                     if (!m || !toArr(tids).length) return [];
@@ -658,15 +594,13 @@ export default function Gamification() {
                       const t = titles.find(x=>x.id===tid);
                       if (!t) return null;
                       return (
-                        <div key={uid+tid} style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 10px',
-                          borderRadius:8, background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.05)' }}>
-                          <span style={{ fontSize:15 }}>{t.icon}</span>
-                          <span style={{ flex:1, fontSize:12, color:'#d4d4d8' }}>{m.fullName}</span>
-                          <span style={{ fontSize:10, color:'#71717a' }}>{t.name}</span>
+                        <div key={uid+tid} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)]">
+                          <span className="text-base">{t.icon}</span>
+                          <span className="flex-1 text-xs font-semibold text-[var(--text-primary)] truncate">{m.fullName}</span>
+                          <span className="text-[11px] text-[var(--text-secondary)]">{t.name}</span>
                           {canAdmin && (
-                            <button onClick={()=>handleRevoke(uid,tid)}
-                              style={{ padding:'2px 8px', borderRadius:5, fontSize:9, fontWeight:800, cursor:'pointer',
-                                background:'rgba(239,68,68,0.1)', border:'1px solid rgba(239,68,68,0.3)', color:'#f87171' }}>
+                            <button type="button" onClick={()=>handleRevoke(uid,tid)}
+                              className="px-2 py-1 rounded-md text-[10px] font-extrabold bg-red-500/12 border border-red-500/35 text-[var(--semantic-red-text)]">
                               Thu hồi
                             </button>
                           )}
@@ -675,7 +609,7 @@ export default function Gamification() {
                     }).filter(Boolean);
                   })}
                   {Object.values(awards).every(a=>!toArr(a).length) && (
-                    <div style={{ fontSize:12, color:'#27272a', textAlign:'center', padding:'14px 0' }}>Chưa có danh hiệu nào được trao</div>
+                    <div className="text-xs text-[var(--text-secondary)] text-center py-3.5">Chưa có danh hiệu nào được trao</div>
                   )}
                 </div>
               </div>
@@ -684,62 +618,58 @@ export default function Gamification() {
             {/* ─── Titles management ─── */}
             {aTab === 'titles' && (
               <div>
-                <div style={{ padding:14, background:'rgba(255,255,255,0.025)', borderRadius:10,
-                  border:'1px solid rgba(255,255,255,0.06)', marginBottom:14 }}>
-                  <div style={{ fontSize:11, fontWeight:800, color:'#71717a', marginBottom:10 }}>Thêm danh hiệu mới</div>
-                  <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
-                    <div style={{ display:'flex', gap:7 }}>
+                <div className="p-3.5 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-default)] mb-3.5">
+                  <div className="text-xs font-extrabold text-[var(--text-secondary)] mb-2.5">Thêm danh hiệu mới</div>
+                  <div className="flex flex-col gap-2">
+                    <div className="flex gap-2">
                       <input value={newTitle.icon} onChange={e=>setNewTitle(f=>({...f,icon:e.target.value}))}
                         placeholder="🏅" maxLength={4}
                         style={{ ...inputSt, width:50, textAlign:'center', fontSize:18, padding:'6px' }} />
                       <input value={newTitle.name} onChange={e=>setNewTitle(f=>({...f,name:e.target.value}))}
                         placeholder="Tên danh hiệu…"
                         style={{ ...inputSt, flex:1 }} />
-                      <div style={{ display:'flex', alignItems:'center', gap:5 }}>
-                        <span style={{ fontSize:9, color:'#52525b', fontWeight:700 }}>MÀU</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-[var(--text-secondary)] font-bold">MÀU</span>
                         <input type="color" value={newTitle.color} onChange={e=>setNewTitle(f=>({...f,color:e.target.value}))}
                           style={{ width:32, height:32, borderRadius:6, border:'none', cursor:'pointer', padding:0, background:'none' }} />
                       </div>
                     </div>
                     <input value={newTitle.desc} onChange={e=>setNewTitle(f=>({...f,desc:e.target.value}))}
                       placeholder="Mô tả ngắn (tuỳ chọn)…" style={inputSt} />
-                    {/* Preview */}
                     {newTitle.name.trim() && (
-                      <div style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 10px', borderRadius:8,
-                        background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.06)' }}>
-                        <span style={{ fontSize:10, color:'#52525b' }}>Xem trước:</span>
+                      <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)]">
+                        <span className="text-[11px] text-[var(--text-secondary)]">Xem trước:</span>
                         <span style={{ fontSize:12, padding:'2px 8px', borderRadius:5, fontWeight:800,
                           background:`${newTitle.color}18`, border:`1px solid ${newTitle.color}44`, color:newTitle.color }}>
                           {newTitle.icon} {newTitle.name}
                         </span>
                       </div>
                     )}
-                    <button onClick={handleAddTitle}
-                      style={{ ...btnPrimary, background:'#065f46' }}>+ Thêm danh hiệu</button>
+                    <button type="button" onClick={handleAddTitle}
+                      style={{ ...btnPrimary, background:'var(--google-green)' }}>+ Thêm danh hiệu</button>
                   </div>
                 </div>
-                <div style={{ fontSize:11, fontWeight:800, color:'#52525b', marginBottom:7, letterSpacing:'0.04em' }}>
+                <div className="text-[11px] font-extrabold text-[var(--text-secondary)] mb-2 tracking-wider uppercase">
                   DANH HIỆU HIỆN CÓ ({titles.length})
                 </div>
-                <div style={{ display:'flex', flexDirection:'column', gap:5, maxHeight:220, overflowY:'auto' }}>
+                <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto custom-scrollbar">
                   {titles.filter(t => !t.archived).map(t => (
-                    <div key={t.id} style={{ display:'flex', alignItems:'center', gap:9, padding:'9px 12px', borderRadius:8,
-                      background:`${t.color}06`, border:`1px solid ${t.color}28` }}>
-                      <span style={{ fontSize:18 }}>{t.icon}</span>
-                      <div style={{ flex:1, minWidth:0 }}>
-                        <div style={{ fontSize:12, fontWeight:800, color:t.color }}>{t.name}</div>
-                        {t.desc&&<div style={{ fontSize:10, color:'#3f3f46', marginTop:1 }}>{t.desc}</div>}
+                    <div key={t.id} className="flex items-center gap-2.5 px-3 py-2 rounded-lg border" style={{
+                      background:`${t.color}0D`, borderColor:`${t.color}38` }}>
+                      <span className="text-lg">{t.icon}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-extrabold text-[var(--text-primary)]">{t.name}</div>
+                        {t.desc && <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">{t.desc}</div>}
                       </div>
                       {isSuperAdmin && (
-                        <button onClick={()=>handleDeleteTitle(t.id)}
-                          style={{ padding:'2px 8px', borderRadius:5, fontSize:9, fontWeight:800, cursor:'pointer',
-                            background:'rgba(239,68,68,0.1)', border:'1px solid rgba(239,68,68,0.3)', color:'#f87171' }}>
+                        <button type="button" onClick={()=>handleDeleteTitle(t.id)}
+                          className="px-2 py-1 rounded-md text-[10px] font-extrabold bg-red-500/12 border border-red-500/35 text-[var(--semantic-red-text)]">
                           Xóa
                         </button>
                       )}
                     </div>
                   ))}
-                  {titles.length===0 && <div style={{ fontSize:12, color:'#27272a', textAlign:'center', padding:'14px 0' }}>Chưa có danh hiệu</div>}
+                  {titles.length===0 && <div className="text-xs text-[var(--text-secondary)] text-center py-3.5">Chưa có danh hiệu</div>}
                 </div>
               </div>
             )}
@@ -747,48 +677,46 @@ export default function Gamification() {
             {/* ─── Season reset ─── */}
             {aTab === 'season' && (
               <div>
-                <div style={{ padding:14, background:'rgba(251,191,36,0.04)', borderRadius:10,
-                  border:'1px solid rgba(251,191,36,0.18)', marginBottom:14 }}>
-                  <div style={{ fontSize:11, fontWeight:900, color:'#fbbf24', marginBottom:5 }}>⚠ Reset Kỳ Học</div>
-                  <div style={{ fontSize:12, color:'#71717a', lineHeight:1.6 }}>
-                    Thao tác này sẽ <strong style={{color:'#fcd34d'}}>lưu snapshot toàn bộ điểm + danh hiệu</strong> kỳ hiện tại,
-                    sau đó <strong style={{color:'#fca5a5'}}>reset điểm về 0 và xóa danh hiệu đã trao</strong>. Không thể hoàn tác.
+                <div className="p-3.5 bg-amber-500/10 rounded-xl border border-amber-500/30 mb-3.5">
+                  <div className="text-xs font-black text-[var(--semantic-yellow-text)] mb-1">⚠ Reset Kỳ Học</div>
+                  <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    Thao tác này sẽ <strong className="text-[var(--text-primary)]">lưu snapshot toàn bộ điểm + danh hiệu</strong> kỳ hiện tại,
+                    sau đó <strong className="text-[var(--semantic-red-text)]">reset điểm về 0 và xóa danh hiệu đã trao</strong>. Không thể hoàn tác.
                   </div>
                 </div>
                 <input value={seasonName} onChange={e=>setSeasonName(e.target.value)}
                   placeholder="Tên kỳ học (vd: Kỳ I 2025-2026)…"
                   style={{ ...inputSt, marginBottom:10 }} />
                 {!confirmReset ? (
-                  <button onClick={()=>seasonName.trim()&&setConfirmReset(true)} style={{
-                    width:'100%', padding:'10px', borderRadius:8, fontSize:12, fontWeight:800, cursor:'pointer',
-                    background: seasonName.trim() ? 'rgba(239,68,68,0.1)' : 'rgba(255,255,255,0.03)',
-                    border:`1px solid ${seasonName.trim() ? 'rgba(239,68,68,0.4)' : 'rgba(255,255,255,0.05)'}`,
-                    color: seasonName.trim() ? '#f87171' : '#27272a',
-                  }}>Lưu Snapshot & Reset Kỳ</button>
+                  <button type="button" onClick={()=>seasonName.trim()&&setConfirmReset(true)}
+                    disabled={!seasonName.trim()}
+                    className="w-full py-2.5 rounded-xl text-xs font-extrabold border border-red-500/40 bg-red-500/12 text-[var(--semantic-red-text)] disabled:opacity-40 transition-all">
+                    Lưu Snapshot &amp; Reset Kỳ
+                  </button>
                 ) : (
-                  <div style={{ display:'flex', gap:8 }}>
-                    <button onClick={()=>setConfirmReset(false)}
-                      style={{ flex:1, padding:'10px', borderRadius:8, background:'rgba(255,255,255,0.04)', border:'1px solid #27272a', color:'#71717a', fontSize:12, fontWeight:800, cursor:'pointer' }}>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={()=>setConfirmReset(false)}
+                      className="flex-1 py-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-[var(--text-secondary)] text-xs font-extrabold">
                       Huỷ
                     </button>
-                    <button onClick={handleResetSeason} disabled={adminBusy}
-                      style={{ flex:2, padding:'10px', borderRadius:8, background:'rgba(239,68,68,0.15)', border:'1px solid rgba(239,68,68,0.45)', color:'#f87171', fontSize:12, fontWeight:900, cursor:'pointer' }}>
+                    <button type="button" onClick={handleResetSeason} disabled={adminBusy}
+                      className="flex-[2] py-2.5 rounded-xl bg-[#D93025] hover:bg-[#B31412] text-white text-xs font-black disabled:opacity-50">
                       ✓ Xác nhận Reset
                     </button>
                   </div>
                 )}
                 {seasons.length > 0 && (
-                  <div style={{ marginTop:18 }}>
-                    <div style={{ fontSize:10, color:'#3f3f46', fontWeight:800, letterSpacing:'0.06em', marginBottom:7, textTransform:'uppercase' }}>Các kỳ đã lưu</div>
-                    <div style={{ display:'flex', flexDirection:'column', gap:5 }}>
+                  <div className="mt-4">
+                    <div className="text-[11px] text-[var(--text-secondary)] font-extrabold tracking-wider mb-2 uppercase">Các kỳ đã lưu</div>
+                    <div className="flex flex-col gap-1.5">
                       {seasons.map(s => (
-                        <div key={s.id} style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 12px', borderRadius:8, background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.05)' }}>
-                          <span style={{ fontSize:13 }}>📅</span>
-                          <div style={{ flex:1 }}>
-                            <div style={{ fontSize:12, fontWeight:700, color:'#d4d4d8' }}>{s.name}</div>
-                            <div style={{ fontSize:10, color:'#3f3f46' }}>{new Date(s.createdAt).toLocaleDateString('vi-VN')} · {s.createdBy}</div>
+                        <div key={s.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)]">
+                          <span className="text-sm">📅</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-bold text-[var(--text-primary)] truncate">{s.name}</div>
+                            <div className="text-[10px] text-[var(--text-secondary)]">{new Date(s.createdAt).toLocaleDateString('vi-VN')} · {s.createdBy}</div>
                           </div>
-                          <div style={{ fontSize:10, color:'#52525b' }}>
+                          <div className="text-[11px] text-[var(--text-secondary)] font-semibold">
                             {Object.keys(s.snapshot||{}).length} thành viên
                           </div>
                         </div>
@@ -798,10 +726,8 @@ export default function Gamification() {
                 )}
               </div>
             )}
-          </motion.div>
-        </motion.div>
-      )}
-      </AnimatePresence>
+        </div>
+      </GlassDialog>
     </motion.div>
   );
 }

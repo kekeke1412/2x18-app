@@ -2,9 +2,10 @@
 import React, { useState, useMemo } from 'react';
 import { Users, Plus, X, Calendar, Clock, Trash2, ExternalLink, Pencil } from 'lucide-react';
 import UserAvatar from '../components/UserAvatar';
+import GlassDialog from '../components/ui/GlassDialog';
 import { useApp } from '../context/AppContext';
 import { createCalendarEvent } from '../services/googleApi';
-import { localDateStr, safeExternalUrl, isImeComposing, toDisplay } from '../utils/stringUtils';
+import { localDateStr, safeExternalUrl, isImeComposing, toDisplay, isValidTimeRange } from '../utils/stringUtils';
 import { useAttendance, useMembers } from '../hooks/useDomainQueries';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -38,7 +39,6 @@ export default function Attendance() {
     deleteAttendanceSession,
     editAttendanceSession,
     isCore,
-    isLearningSme,
     toast,
     requireGoogleAuth
   } = useApp();
@@ -63,7 +63,8 @@ export default function Attendance() {
   const [isCreating, setIsCreating] = useState(false);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [editData, setEditData] = useState<any>(null);
-  const canManage = isCore || isLearningSme;
+  // Mục 0.4 & LOG-11: Only Core/Super Admin can create/edit/delete attendance sessions
+  const canManage = isCore;
 
   const activeSessionId = selected && attendance.some((s: any) => s.sessionId === selected)
     ? selected
@@ -99,6 +100,10 @@ export default function Attendance() {
 
   const addSession = async () => {
     if (!newTitle.trim() || !newDate) return;
+    if (newStartTime && newEndTime && !isValidTimeRange(newStartTime, newEndTime)) {
+      toast('Giờ kết thúc phải sau giờ bắt đầu.', 'error');
+      return;
+    }
     
     let finalUrl = newLink.trim();
     if (!createMeet && finalUrl && !safeExternalUrl(finalUrl)) {
@@ -171,6 +176,10 @@ export default function Attendance() {
   const handleSaveEdit = () => {
     const title = String(editData?.sessionTitle || '').trim();
     if (!title || !editData?.date) return;
+    if (editData?.startTime && editData?.endTime && !isValidTimeRange(editData.startTime, editData.endTime)) {
+      toast('Giờ kết thúc phải sau giờ bắt đầu.', 'error');
+      return;
+    }
     const trimmedLink = String(editData?.meetLink || '').trim();
     if (trimmedLink && !safeExternalUrl(trimmedLink)) {
       toast('Link họp không hợp lệ (chỉ hỗ trợ http/https).', 'error');
@@ -292,7 +301,7 @@ export default function Attendance() {
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
         {attendance.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 bg-[#1a1a1a] border border-dashed border-gray-800 rounded-2xl">
             <Users className="w-12 h-12 text-gray-700 mb-3"/>
@@ -312,9 +321,9 @@ export default function Attendance() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="text-sm font-bold text-gray-200 leading-tight flex-1">{s.sessionTitle}</div>
                       {canManage && (
-                        <div className="flex gap-0.5">
-                          <button onClick={e => { e.stopPropagation(); setEditData({ ...s, meetLink: s.meetLink || '', startTime: s.startTime || '', endTime: s.endTime || '' }); }} className="p-1 text-gray-600 hover:text-blue-400 rounded-lg hover:bg-blue-500/10"><Pencil className="w-3.5 h-3.5"/></button>
-                          <button onClick={e => { e.stopPropagation(); setConfirmDel(s.sessionId); }} className="p-1 text-gray-600 hover:text-red-400 rounded-lg hover:bg-red-500/10"><Trash2 className="w-3.5 h-3.5"/></button>
+                        <div className="flex gap-1 shrink-0">
+                          <button type="button" aria-label="Chỉnh sửa buổi họp" onClick={e => { e.stopPropagation(); setEditData({ ...s, meetLink: s.meetLink || '', startTime: s.startTime || '', endTime: s.endTime || '' }); }} className="min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center text-gray-500 hover:text-blue-400 rounded-lg hover:bg-blue-500/10"><Pencil className="w-3.5 h-3.5"/></button>
+                          <button type="button" aria-label="Xóa buổi họp" onClick={e => { e.stopPropagation(); setConfirmDel(s.sessionId); }} className="min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center text-gray-500 hover:text-red-400 rounded-lg hover:bg-red-500/10"><Trash2 className="w-3.5 h-3.5"/></button>
                         </div>
                       )}
                     </div>
@@ -389,55 +398,60 @@ export default function Attendance() {
         )}
       </div>
 
-      <AnimatePresence>
-        {confirmDel && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setConfirmDel(null)}>
-            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-[#1e1e1e] border border-red-500/30 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl" onClick={e => e.stopPropagation()}>
-              <div className="font-bold text-white mb-2">Xóa buổi họp?</div>
-              <p className="text-xs text-gray-500 mb-4">Dữ liệu sẽ được chuyển vào thùng rác.</p>
-              <div className="flex gap-3">
-                <button onClick={() => setConfirmDel(null)} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400">Hủy</button>
-                <button onClick={() => handleDelete(confirmDel)} className="flex-1 py-2 bg-red-600 text-white font-bold text-sm rounded-xl">Chuyển thùng rác</button>
-              </div>
-            </motion.div>
+      <GlassDialog
+        open={Boolean(confirmDel)}
+        onClose={() => setConfirmDel(null)}
+        title="Xóa buổi họp?"
+        maxWidthClass="max-w-sm"
+        footer={
+          <div className="flex gap-3">
+            <button type="button" autoFocus onClick={() => setConfirmDel(null)} className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm font-semibold text-[var(--text-secondary)]">Hủy</button>
+            <button type="button" onClick={() => confirmDel && handleDelete(confirmDel)} className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl">Chuyển thùng rác</button>
           </div>
-        )}
+        }
+      >
+        <p className="text-sm text-[var(--text-secondary)]">Dữ liệu buổi họp và danh sách điểm danh sẽ được chuyển vào thùng rác (Core Team có thể khôi phục).</p>
+      </GlassDialog>
+
+      <GlassDialog
+        open={Boolean(editData)}
+        onClose={() => setEditData(null)}
+        title="Chỉnh sửa buổi họp"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setEditData(null)} className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm font-semibold text-[var(--text-secondary)]">Hủy</button>
+            <button type="button" onClick={handleSaveEdit} className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl">Lưu</button>
+          </div>
+        }
+      >
         {editData && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={() => setEditData(null)}>
-            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-[#1e1e1e] border border-blue-500/30 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl" onClick={e => e.stopPropagation()}>
-              <h3 className="text-white font-bold mb-4">Chỉnh sửa buổi họp</h3>
-              <div className="space-y-3">
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">TÊN BUỔI HỌP *</label>
-                  <input className="input-dark w-full" placeholder="Tiêu đề" value={editData.sessionTitle || ''} onChange={e => setEditData({...editData, sessionTitle: e.target.value})} />
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">NGÀY HỌP *</label>
-                  <input type="date" className="input-dark w-full" value={editData.date || ''} onChange={e => setEditData({...editData, date: e.target.value})} />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ BẮT ĐẦU</label>
-                    <input type="time" className="input-dark w-full" value={editData.startTime || ''} onChange={e => setEditData({...editData, startTime: e.target.value})} />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ KẾT THÚC</label>
-                    <input type="time" className="input-dark w-full" value={editData.endTime || ''} onChange={e => setEditData({...editData, endTime: e.target.value})} />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 font-bold block mb-1">LINK HỌP</label>
-                  <input className="input-dark w-full" placeholder="https://meet.google.com/..." value={editData.meetLink || ''} onChange={e => setEditData({...editData, meetLink: e.target.value})} />
-                </div>
+          <div className="space-y-3">
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">TÊN BUỔI HỌP *</label>
+              <input className="input-dark w-full" placeholder="Tiêu đề" value={editData.sessionTitle || ''} onChange={e => setEditData({...editData, sessionTitle: e.target.value})} />
+            </div>
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">NGÀY HỌP *</label>
+              <input type="date" className="input-dark w-full" value={editData.date || ''} onChange={e => setEditData({...editData, date: e.target.value})} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ BẮT ĐẦU</label>
+                <input type="time" className="input-dark w-full" value={editData.startTime || ''} onChange={e => setEditData({...editData, startTime: e.target.value})} />
               </div>
-              <div className="flex gap-3 mt-6">
-                <button onClick={() => setEditData(null)} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400">Hủy</button>
-                <button onClick={handleSaveEdit} className="flex-1 py-2 bg-blue-600 text-white font-bold text-sm rounded-xl">Lưu</button>
+              <div>
+                <label className="text-[10px] text-gray-500 font-bold block mb-1">GIỜ KẾT THÚC</label>
+                <input type="time" className="input-dark w-full" value={editData.endTime || ''} onChange={e => setEditData({...editData, endTime: e.target.value})} />
               </div>
-            </motion.div>
+            </div>
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">LINK HỌP</label>
+              <input className="input-dark w-full" placeholder="https://meet.google.com/..." value={editData.meetLink || ''} onChange={e => setEditData({...editData, meetLink: e.target.value})} />
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </GlassDialog>
     </motion.div>
   );
 }

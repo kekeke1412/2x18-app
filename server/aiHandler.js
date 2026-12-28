@@ -1,48 +1,92 @@
-const supportedModels = new Set(['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-flash']);
-const normalizedModel = model => ['deepseek-v4-pro', 'deepseek-reasoner'].includes(model) ? 'deepseek-v4-pro' : 'deepseek-flash';
+import { AI_TASK_DEFINITIONS, ALLOWED_TASK_TYPES } from './aiPrompts.js';
+import { createRateLimiterFromEnv } from './rateLimiter.js';
 
-export function validateRequest(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Nội dung yêu cầu không hợp lệ.');
+const supportedModels = new Set([
+  'deepseek-flash',
+  'deepseek-v4-pro',
+  'deepseek-chat',
+  'deepseek-reasoner',
+  'deepseek-v4-flash',
+]);
+const normalizedModel = (model) =>
+  ['deepseek-v4-pro', 'deepseek-reasoner'].includes(model) ? 'deepseek-v4-pro' : 'deepseek-flash';
+
+export function validateRequest(body, member = { role: 'member' }) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw Object.assign(new Error('Nội dung yêu cầu không hợp lệ.'), { status: 400 });
+  }
   const {
-    systemPrompt,
+    taskType,
     userPrompt,
-    temperature = 0.3,
+    contextData = {},
+    temperature,
     history = [],
-    responseMimeType = 'text/plain',
     model = 'deepseek-flash',
     stream = false,
   } = body;
-  if (
-    typeof systemPrompt !== 'string' || !systemPrompt.trim() || systemPrompt.length > 24000
-    || typeof userPrompt !== 'string' || !userPrompt.trim() || userPrompt.length > 48000
-    || !Array.isArray(history) || history.length > 30
-    || !Number.isFinite(temperature) || temperature < 0 || temperature > 2
-    || !['text/plain', 'application/json'].includes(responseMimeType)
-    || !supportedModels.has(model)
-    || typeof stream !== 'boolean'
-  ) {
-    throw new Error('Yêu cầu AI quá dài hoặc không hợp lệ.');
+
+  if (typeof taskType !== 'string' || !ALLOWED_TASK_TYPES.has(taskType)) {
+    throw Object.assign(new Error('Loại tác vụ AI (taskType) không hợp lệ hoặc không được hỗ trợ.'), {
+      status: 400,
+    });
   }
-  const messages = history.map(item => {
+
+  const taskDef = AI_TASK_DEFINITIONS[taskType];
+  const memberRole = member?.role || 'member';
+  if (!taskDef.allowedRoles.has(memberRole)) {
+    throw Object.assign(new Error('Bạn không có quyền sử dụng tác vụ AI này (chỉ dành cho Core Team).'), {
+      status: 403,
+    });
+  }
+
+  const resolvedTemp = temperature === undefined ? taskDef.defaultTemperature : temperature;
+
+  if (
+    typeof userPrompt !== 'string' ||
+    !userPrompt.trim() ||
+    userPrompt.length > 48000 ||
+    !Array.isArray(history) ||
+    history.length > 30 ||
+    (contextData !== undefined &&
+      (typeof contextData !== 'object' || contextData === null || Array.isArray(contextData))) ||
+    !Number.isFinite(resolvedTemp) ||
+    resolvedTemp < 0 ||
+    resolvedTemp > 2 ||
+    !supportedModels.has(model) ||
+    typeof stream !== 'boolean'
+  ) {
+    throw Object.assign(new Error('Yêu cầu AI quá dài hoặc không hợp lệ.'), { status: 400 });
+  }
+
+  const messages = (taskType === 'chat' ? history : []).map((item) => {
     if (
-      !item
-      || !['user', 'assistant', 'model'].includes(item.role)
-      || typeof (item.text ?? item.content) !== 'string'
-      || (item.text ?? item.content).length > 24000
+      !item ||
+      !['user', 'assistant', 'model'].includes(item.role) ||
+      typeof (item.text ?? item.content) !== 'string' ||
+      (item.text ?? item.content).length > 24000
     ) {
-      throw new Error('Lịch sử trò chuyện không hợp lệ.');
+      throw Object.assign(new Error('Lịch sử trò chuyện không hợp lệ.'), { status: 400 });
     }
     return { role: item.role === 'user' ? 'user' : 'assistant', content: item.text ?? item.content };
   });
-  if (JSON.stringify(body).length > 120000) throw new Error('Yêu cầu AI quá dài. Hãy rút gọn nội dung.');
+
+  if (JSON.stringify(body).length > 120000) {
+    throw Object.assign(new Error('Yêu cầu AI quá dài. Hãy rút gọn nội dung.'), { status: 400 });
+  }
+
+  const requestedModel = normalizedModel(model);
+  const selectedModel = taskDef.allowReasoningModel ? requestedModel : 'deepseek-flash';
+  const systemPrompt = taskDef.buildSystemPrompt(member, contextData || {}, selectedModel);
+
   return {
+    taskType,
     systemPrompt,
     userPrompt,
-    temperature,
+    temperature: resolvedTemp,
     messages,
-    responseMimeType,
-    model: normalizedModel(model),
-    stream: Boolean(stream && responseMimeType === 'text/plain'),
+    responseMimeType: taskDef.responseMimeType,
+    model: selectedModel,
+    stream: Boolean(stream && taskDef.allowStream && taskDef.responseMimeType === 'text/plain'),
   };
 }
 
@@ -53,7 +97,7 @@ async function pipeDeepSeekStream(upstreamBody, res, model) {
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
 
-  const writeEvent = payload => {
+  const writeEvent = (payload) => {
     res.write(`data: ${JSON.stringify(payload)}\n\n`);
   };
 
@@ -63,7 +107,7 @@ async function pipeDeepSeekStream(upstreamBody, res, model) {
   let buffer = '';
   let hasContent = false;
 
-  const processLine = line => {
+  const processLine = (line) => {
     const trimmed = line.trim();
     if (!trimmed || !trimmed.startsWith('data:')) return;
     const rawData = trimmed.slice(5).trim();
@@ -82,7 +126,8 @@ async function pipeDeepSeekStream(upstreamBody, res, model) {
       if (choice?.finish_reason === 'length') {
         writeEvent({
           type: 'truncated',
-          warning: '\n\n*(Lưu ý: Câu trả lời đã chạm giới hạn độ dài. Bạn có thể nhắn "Tiếp tục" để xem phần còn lại.)*',
+          warning:
+            '\n\n*(Lưu ý: Câu trả lời đã chạm giới hạn độ dài. Bạn có thể nhắn "Tiếp tục" để xem phần còn lại.)*',
         });
       }
     } catch {
@@ -120,44 +165,55 @@ async function pipeDeepSeekStream(upstreamBody, res, model) {
   res.end();
 }
 
-export function createAiHandler({ authenticate, fetchImpl = fetch, env = process.env, now = Date.now }) {
-  // Per-instance guard; production-wide limits should also be configured at the gateway.
-  const usage = new Map();
+export function createAiHandler({
+  authenticate,
+  fetchImpl = fetch,
+  env = process.env,
+  now = Date.now,
+  rateLimiter,
+}) {
+  const limiter = rateLimiter || createRateLimiterFromEnv({ env, fetchImpl, now });
+
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
       return res.status(405).json({ error: 'Chỉ hỗ trợ POST.' });
     }
-    let input;
-    try {
-      input = validateRequest(req.body);
-    } catch (error) {
-      return res.status(400).json({ error: error.message });
-    }
+
+    // SEC-05: Authenticate BEFORE parsing/validating request body.
     let member;
     try {
       member = await authenticate(req);
     } catch (error) {
-      return res
-        .status(error.status || 503)
-        .json({ error: error.status ? error.message : 'Chưa xác minh được phiên đăng nhập. Vui lòng thử lại.' });
+      return res.status(error.status || 503).json({
+        error: error.status
+          ? error.message
+          : 'Chưa xác minh được phiên đăng nhập. Vui lòng thử lại.',
+      });
     }
+
+    let input;
+    try {
+      input = validateRequest(req.body, member);
+    } catch (error) {
+      return res.status(error.status || 400).json({ error: error.message });
+    }
+
     if (!env.DEEPSEEK_API_KEY) {
-      return res
-        .status(503)
-        .json({ error: 'Máy chủ chưa cấu hình DEEPSEEK_API_KEY. Bạn vẫn có thể phân loại thủ công.' });
+      return res.status(503).json({
+        error: 'Máy chủ chưa cấu hình DEEPSEEK_API_KEY. Bạn vẫn có thể phân loại thủ công.',
+      });
     }
-    const time = now();
-    for (const [id, bucket] of usage) if (bucket.reset <= time) usage.delete(id);
-    const bucket = usage.get(member.uid) || { count: 0, reset: time + 60000, active: 0 };
-    if (bucket.count >= 12 || bucket.active >= 2) {
-      res.setHeader('Retry-After', '60');
-      return res.status(429).json({ error: 'Bạn gửi yêu cầu AI quá nhanh. Vui lòng chờ một phút.' });
+
+    const limitResult = await limiter.acquire(member.uid);
+    if (!limitResult.allowed) {
+      res.setHeader('Retry-After', String(limitResult.retryAfter || 60));
+      return res.status(429).json({
+        error: 'Bạn gửi yêu cầu AI quá nhanh. Vui lòng chờ một phút.',
+      });
     }
-    bucket.count++;
-    bucket.active++;
-    usage.set(member.uid, bucket);
+
     try {
       const reasoning = input.model === 'deepseek-v4-pro';
       const model = reasoning
@@ -237,7 +293,7 @@ export function createAiHandler({ authenticate, fetchImpl = fetch, env = process
         .status(error.name === 'TimeoutError' || error.name === 'AbortError' ? 504 : 502)
         .json({ error: 'Không nhận được phản hồi DeepSeek. Vui lòng thử lại.' });
     } finally {
-      bucket.active--;
+      await limiter.release(member.uid);
     }
   };
 }

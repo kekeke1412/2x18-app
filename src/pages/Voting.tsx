@@ -1,8 +1,8 @@
-// @ts-nocheck
 // src/pages/Voting.jsx
 import React, { useState, useMemo } from 'react';
 import { Vote, Plus, X, Clock, Users, Trash2, ChevronDown, ChevronUp, UserX } from 'lucide-react';
 import UserAvatar from '../components/UserAvatar';
+import GlassDialog from '../components/ui/GlassDialog';
 import { useApp, uid } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { isImeComposing } from '../utils/stringUtils';
@@ -56,112 +56,95 @@ function CreateVoteModal({ onClose }) {
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" 
-      onClick={onClose}
+    <GlassDialog
+      open={true}
+      onClose={onClose}
+      title="Tạo bình chọn mới"
+      maxWidthClass="max-w-md"
+      footer={
+        <div className="flex gap-3">
+          <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]">Hủy</button>
+          <button type="button" onClick={save} className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl">Tạo bình chọn</button>
+        </div>
+      }
     >
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-md shadow-2xl" 
-        onClick={e=>e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-          <h3 className="font-bold text-white">Tạo bình chọn mới</h3>
-          <button onClick={onClose}><X className="w-5 h-5 text-gray-500 hover:text-white"/></button>
+      <div className="space-y-4">
+        <div>
+          <label className="text-[10px] text-gray-500 font-bold block mb-1">TIÊU ĐỀ BÌNH CHỌN *</label>
+          <input className="input-dark" placeholder="VD: Chọn giờ họp SME tuần tới..." value={title}
+            onChange={e=>setTitle(e.target.value)} autoFocus/>
         </div>
-        <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-[10px] text-gray-500 font-bold block mb-1">TIÊU ĐỀ BÌNH CHỌN *</label>
-            <input className="input-dark" placeholder="VD: Chọn giờ họp SME tuần tới..." value={title}
-              onChange={e=>setTitle(e.target.value)} autoFocus/>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">HẠN BÌNH CHỌN</label>
+            <input type="datetime-local" className="input-dark" value={deadline} onChange={e=>setDeadline(e.target.value)}/>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-[10px] text-gray-500 font-bold block mb-1">HẠN BÌNH CHỌN</label>
-              <input type="datetime-local" className="input-dark" value={deadline} onChange={e=>setDeadline(e.target.value)}/>
-            </div>
-            <div className="flex flex-col justify-end">
-              <label className="flex items-center gap-2 cursor-pointer pb-1">
-                <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={multiSelect}
-                  onChange={e=>setMultiSelect(e.target.checked)}/>
-                <span className="text-sm text-gray-300">Chọn nhiều phương án</span>
-              </label>
-            </div>
-          </div>
-          <div>
-            <label className="text-[10px] text-gray-500 font-bold block mb-2">CÁC PHƯƠNG ÁN * (tối thiểu 2)</label>
-            <div className="space-y-2">
-              <AnimatePresence mode="popLayout">
-                {options.map((opt, i) => (
-                  <motion.div 
-                    layout
-                    key={i} 
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    className="flex gap-2"
-                  >
-                    <input className="input-dark flex-1" placeholder={`Phương án ${i+1}...`}
-                      value={opt} onChange={e=>setOption(i, e.target.value)}/>
-                    {options.length > 2 && (
-                      <button onClick={()=>delOption(i)} className="p-2 text-gray-600 hover:text-red-400 transition-colors">
-                        <X className="w-4 h-4"/>
-                      </button>
-                    )}
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-            <button onClick={addOption} className="mt-2 flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 transition-colors">
-              <Plus className="w-3.5 h-3.5"/> Thêm phương án
-            </button>
+          <div className="flex flex-col justify-end">
+            <label className="flex items-center gap-2 cursor-pointer py-2 min-h-[40px]">
+              <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={multiSelect}
+                onChange={e=>setMultiSelect(e.target.checked)}/>
+              <span className="text-sm text-gray-300">Chọn nhiều phương án</span>
+            </label>
           </div>
         </div>
-        <div className="flex gap-3 px-5 py-4 border-t border-gray-800">
-          <button onClick={onClose} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400 hover:bg-[#252525]">Hủy</button>
-          <button onClick={save} className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl">Tạo bình chọn</button>
+        <div>
+          <label className="text-[10px] text-gray-500 font-bold block mb-2">CÁC PHƯƠNG ÁN * (tối thiểu 2)</label>
+          <div className="space-y-2">
+            <AnimatePresence mode="popLayout">
+              {options.map((opt, i) => (
+                <motion.div 
+                  layout
+                  key={i} 
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  className="flex gap-2"
+                >
+                  <input className="input-dark flex-1" placeholder={`Phương án ${i+1}...`}
+                    value={opt} onChange={e=>setOption(i, e.target.value)}/>
+                  {options.length > 2 && (
+                    <button type="button" onClick={()=>delOption(i)} aria-label="Xóa phương án" className="p-2 text-gray-500 hover:text-red-400 transition-colors shrink-0">
+                      <X className="w-4 h-4"/>
+                    </button>
+                  )}
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
+          <button type="button" onClick={addOption} className="mt-2 flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 transition-colors">
+            <Plus className="w-3.5 h-3.5"/> Thêm phương án
+          </button>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </GlassDialog>
   );
 }
 
 // ── Confirm Delete Modal ───────────────────────────────────────────────────
 function ConfirmDeleteModal({ title, onConfirm, onClose }) {
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
-    >
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-[#1e1e1e] border border-red-500/30 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl"
-      >
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center shrink-0">
-            <Trash2 className="w-5 h-5 text-red-400"/>
-          </div>
-          <div>
-            <div className="font-bold text-white">Chuyển bình chọn vào thùng rác?</div>
-            <div className="text-xs text-gray-500 mt-0.5 line-clamp-1">"{title}"</div>
-          </div>
-        </div>
-        <p className="text-xs text-gray-500 mb-4">Bình chọn và kết quả sẽ được chuyển vào thùng rác (Core Team có thể khôi phục khi cần).</p>
+    <GlassDialog
+      open={true}
+      onClose={onClose}
+      title="Chuyển bình chọn vào thùng rác?"
+      subtitle={title}
+      maxWidthClass="max-w-sm"
+      footer={
         <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400 hover:bg-[#252525]">Hủy</button>
-          <button onClick={onConfirm} className="flex-1 py-2 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl">Chuyển thùng rác</button>
+          <button type="button" autoFocus onClick={onClose} className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]">Hủy</button>
+          <button type="button" onClick={onConfirm} className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl">Chuyển thùng rác</button>
         </div>
-      </motion.div>
-    </motion.div>
+      }
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center shrink-0">
+          <Trash2 className="w-5 h-5 text-red-400"/>
+        </div>
+        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+          Bình chọn <strong>"{title}"</strong> và kết quả sẽ được chuyển vào thùng rác (Core Team có thể khôi phục khi cần).
+        </p>
+      </div>
+    </GlassDialog>
   );
 }
 
@@ -238,9 +221,10 @@ function NonVotersPanel({ vote, activeMembers }) {
 
 // ── Vote Card ──────────────────────────────────────────────────────────────
 function VoteCard({ vote, onDeleteRequest }) {
-  const { castVote, closeVote, addVoteOption, currentUser, isCore, isLearningSme, getMemberById } = useApp();
+  const { castVote, closeVote, addVoteOption, currentUser, isCore, getMemberById } = useApp();
   const { data: members = [] } = useMembers();
-  const canManage = isCore || isLearningSme;
+  // Mục 0.4 & LOG-11: Only Core/Super Admin can manage votes
+  const canManage = isCore;
   const activeMembers = useMemo(() => (members || []).filter(m => m.status === 'active'), [members]);
   const [newOption, setNewOption] = useState('');
   const [showAdd,   setShowAdd]   = useState(false);
@@ -378,10 +362,11 @@ function VoteCard({ vote, onDeleteRequest }) {
             ) : (
               <motion.button 
                 key="add-btn"
+                type="button"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 onClick={()=>setShowAdd(true)}
-                className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-300 transition-colors pt-1"
+                className="flex items-center gap-1.5 text-xs font-semibold text-gray-400 hover:text-gray-200 hover:bg-[var(--bg-subtle)] transition-colors px-2.5 py-2 rounded-lg"
               >
                 <Plus className="w-3.5 h-3.5"/> Thêm phương án
               </motion.button>
@@ -397,9 +382,10 @@ function VoteCard({ vote, onDeleteRequest }) {
 }
 
 export default function Voting() {
-  const { isCore, isLearningSme, deleteVote } = useApp();
+  const { isCore, deleteVote } = useApp();
   const { data: votes = [] } = useVotes();
-  const canManage = isCore || isLearningSme;
+  // Mục 0.4 & LOG-11: Only Core/Super Admin can create/close/delete votes
+  const canManage = isCore;
   const [showCreate, setShowCreate] = useState(false);
   const [filter,     setFilter]     = useState('all');
   const [delTarget,  setDelTarget]  = useState(null); // { id, title }

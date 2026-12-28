@@ -1,100 +1,215 @@
 {
   "rules": {
-    ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
-    ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
     "2x18_members": {
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+      "$memberKey": {
+        ".read": "auth != null && ($memberKey === auth.uid || data.child('uid').val() === auth.uid || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')))",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && $memberKey === auth.uid && newData.child('uid').val() === auth.uid && newData.child('id').val() === auth.uid && newData.child('role').val() === 'member' && newData.child('status').val() === 'pending') || (data.exists() && newData.exists() && ($memberKey === auth.uid || data.child('uid').val() === auth.uid) && data.child('status').val() === 'active' && newData.child('role').val() === data.child('role').val() && newData.child('status').val() === data.child('status').val() && newData.child('id').val() === data.child('id').val() && ((!data.child('uid').exists() && newData.child('uid').val() === auth.uid) || newData.child('uid').val() === data.child('uid').val()) && ((!data.child('email').exists() && !newData.child('email').exists()) || newData.child('email').val() === data.child('email').val()) && ((!data.child('stt').exists() && !newData.child('stt').exists()) || newData.child('stt').val() === data.child('stt').val()) && ((!data.child('registeredAt').exists() && !newData.child('registeredAt').exists()) || newData.child('registeredAt').val() === data.child('registeredAt').val())) || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ((root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' && (!data.exists() || data.child('role').val() !== 'super_admin' || ($memberKey === auth.uid && newData.exists() && newData.child('role').val() === 'super_admin' && newData.child('status').val() === 'active'))) || (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' && data.exists() && data.child('role').val() !== 'super_admin' && newData.exists() && newData.child('role').val() === data.child('role').val()))))",
+        ".validate": "newData.hasChildren(['id', 'role', 'status']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && (newData.child('role').val() === 'member' || newData.child('role').val() === 'core' || newData.child('role').val() === 'super_admin') && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'active' || newData.child('status').val() === 'rejected' || newData.child('status').val() === 'disabled') && (!newData.child('fullName').exists() || (newData.child('fullName').isString() && newData.child('fullName').val().length <= 150)) && (!newData.child('mssv').exists() || (newData.child('mssv').isString() && newData.child('mssv').val().length <= 32)) && (!newData.child('avatarUrl').exists() || (newData.child('avatarUrl').isString() && newData.child('avatarUrl').val().length <= 1000))"
+      }
+    },
+    "2x18_members_public": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
       "$memberKey": {
         ".read": "auth != null && ($memberKey === auth.uid || data.child('uid').val() === auth.uid || root.child('2x18_members').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && ((!data.exists() && $memberKey === auth.uid && newData.child('uid').val() === auth.uid && newData.child('id').val() === auth.uid && newData.child('role').val() === 'member' && newData.child('status').val() === 'pending') || (data.exists() && newData.exists() && ($memberKey === auth.uid || data.child('uid').val() === auth.uid) && data.child('status').val() === 'active' && newData.child('role').val() === data.child('role').val() && newData.child('status').val() === data.child('status').val() && newData.child('id').val() === data.child('id').val() && ((!data.child('uid').exists() && newData.child('uid').val() === auth.uid) || newData.child('uid').val() === data.child('uid').val())) || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' && data.exists() && data.child('role').val() !== 'super_admin' && (!newData.exists() || newData.child('role').val() === data.child('role').val())))))"
+        ".write": "auth != null && ((!data.exists() && newData.exists() && $memberKey === auth.uid && newData.child('uid').val() === auth.uid && newData.child('id').val() === auth.uid && newData.child('role').val() === 'member' && newData.child('status').val() === 'pending') || (newData.exists() && ($memberKey === auth.uid || data.child('uid').val() === auth.uid) && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && newData.child('id').val() === auth.uid && newData.child('uid').val() === auth.uid && newData.child('role').val() === root.child('2x18_members').child(auth.uid).child('role').val() && newData.child('status').val() === root.child('2x18_members').child(auth.uid).child('status').val() && ((!data.child('stt').exists() && !newData.child('stt').exists()) || newData.child('stt').val() === data.child('stt').val()) && ((!data.child('registeredAt').exists() && !newData.child('registeredAt').exists()) || newData.child('registeredAt').val() === data.child('registeredAt').val())) || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ((root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' && (!data.exists() || data.child('role').val() !== 'super_admin' || ($memberKey === auth.uid && newData.exists() && newData.child('role').val() === 'super_admin' && newData.child('status').val() === 'active'))) || (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' && root.child('2x18_members').child($memberKey).child('role').val() !== 'super_admin' && newData.exists() && (!data.exists() || newData.child('role').val() === data.child('role').val())))))",
+        ".validate": "newData.hasChildren(['id', 'role', 'status']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && (newData.child('role').val() === 'member' || newData.child('role').val() === 'core' || newData.child('role').val() === 'super_admin') && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'active' || newData.child('status').val() === 'rejected' || newData.child('status').val() === 'disabled') && (!newData.child('fullName').exists() || (newData.child('fullName').isString() && newData.child('fullName').val().length <= 150)) && (!newData.child('mssv').exists() || (newData.child('mssv').isString() && newData.child('mssv').val().length <= 32)) && (!newData.child('gender').exists() || (newData.child('gender').isString() && newData.child('gender').val().length <= 24)) && (!newData.child('avatarUrl').exists() || (newData.child('avatarUrl').isString() && newData.child('avatarUrl').val().length <= 1000)) && !newData.hasChild('cccd') && !newData.hasChild('bank') && !newData.hasChild('phone') && !newData.hasChild('phoneFamily') && !newData.hasChild('permanentAddress') && !newData.hasChild('currentAddress') && !newData.hasChild('dob') && !newData.hasChild('pob') && !newData.hasChild('hometown') && !newData.hasChild('email') && !newData.hasChild('mailSchool') && !newData.hasChild('mailVnu')"
+      }
+    },
+    "2x18_members_private": {
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+      "$uid": {
+        ".read": "auth != null && ($uid === auth.uid || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')))",
+        ".write": "auth != null && (($uid === auth.uid && newData.exists() && ((!data.exists() && root.child('2x18_members').child(auth.uid).exists()) || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ((!data.child('email').exists() && !newData.child('email').exists()) || newData.child('email').val() === data.child('email').val()) && ((!data.child('registeredAt').exists() && !newData.child('registeredAt').exists()) || newData.child('registeredAt').val() === data.child('registeredAt').val())))) || (root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' && root.child('2x18_members').child($uid).child('role').val() !== 'super_admin' && newData.exists()))))",
+        ".validate": "(!newData.child('cccd').exists() || (newData.child('cccd').isString() && newData.child('cccd').val().length <= 32)) && (!newData.child('bank').exists() || (newData.child('bank').isString() && newData.child('bank').val().length <= 64)) && (!newData.child('phone').exists() || (newData.child('phone').isString() && newData.child('phone').val().length <= 32)) && (!newData.child('phoneFamily').exists() || (newData.child('phoneFamily').isString() && newData.child('phoneFamily').val().length <= 32)) && (!newData.child('email').exists() || (newData.child('email').isString() && newData.child('email').val().length <= 160)) && (!newData.child('mailSchool').exists() || (newData.child('mailSchool').isString() && newData.child('mailSchool').val().length <= 160)) && (!newData.child('mailVnu').exists() || (newData.child('mailVnu').isString() && newData.child('mailVnu').val().length <= 160)) && (!newData.child('permanentAddress').exists() || (newData.child('permanentAddress').isString() && newData.child('permanentAddress').val().length <= 300)) && (!newData.child('currentAddress').exists() || (newData.child('currentAddress').isString() && newData.child('currentAddress').val().length <= 300)) && (!newData.child('hometown').exists() || (newData.child('hometown').isString() && newData.child('hometown').val().length <= 120)) && (!newData.child('dob').exists() || (newData.child('dob').isString() && newData.child('dob').val().length <= 32)) && (!newData.child('pob').exists() || (newData.child('pob').isString() && newData.child('pob').val().length <= 120)) && (!newData.child('facebook').exists() || (newData.child('facebook').isString() && newData.child('facebook').val().length <= 300))"
       }
     },
     "2x18_config": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
+      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+      ".validate": "newData.hasChildren()"
     },
     "2x18_sme": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
+      "$subjectId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.isString() && newData.val().length <= 150"
+      }
     },
     "2x18_trash": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
       "$trashId": {
         ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (!data.exists() || data.child('deletedBy').val() === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
-        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ((!data.exists() && newData.exists()) || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ((!data.exists() && newData.exists() && newData.child('deletedBy').val() === auth.uid) || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['id', 'type', 'deletedBy', 'deletedAt', 'data']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 64 && newData.child('deletedBy').isString() && newData.child('deletedBy').val().length <= 128 && newData.child('deletedAt').isString() && newData.child('deletedAt').val().length <= 64"
       }
     },
     "2x18_tasks": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$taskId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('userId').val() === auth.uid) || (data.exists() && (data.child('userId').val() === auth.uid || data.child('createdBy').val() === auth.uid) && (!newData.exists() || (newData.child('id').val() === data.child('id').val() && newData.child('userId').val() === data.child('userId').val()))))",
+        ".validate": "newData.hasChildren(['id', 'task', 'userId']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('task').isString() && newData.child('task').val().length > 0 && newData.child('task').val().length <= 500 && newData.child('userId').isString() && newData.child('userId').val().length <= 128 && (!newData.child('deadline').exists() || (newData.child('deadline').isString() && newData.child('deadline').val().length <= 40)) && (!newData.child('done').exists() || newData.child('done').isBoolean())"
+      }
     },
     "2x18_subject_tasks": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$subjectId": {
+        "$itemId": {
+          ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || root.child('2x18_sme').child($subjectId).val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === root.child('2x18_members').child(auth.uid).child('fullName').val())",
+          ".validate": "newData.hasChildren(['id', 'title']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 300",
+          "doneBy": {
+            "$uid": {
+              ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ($uid === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+              ".validate": "newData.isBoolean()"
+            }
+          }
+        }
+      }
     },
     "2x18_subject_comments": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$subjectId": {
+        "$commentId": {
+          ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('authorId').val() === auth.uid) || (data.exists() && !newData.exists() && data.child('authorId').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['id', 'text', 'authorId']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('authorId').isString() && newData.child('authorId').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 2000"
+        }
+      }
     },
     "2x18_docs": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$subjectId": {
+        "$docId": {
+          ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('uploadedBy').val() === auth.uid && (root.child('2x18_sme').child($subjectId).val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === root.child('2x18_members').child(auth.uid).child('fullName').val())) || (data.exists() && (data.child('uploadedBy').val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === root.child('2x18_members').child(auth.uid).child('fullName').val()) && (!newData.exists() || newData.child('uploadedBy').val() === data.child('uploadedBy').val())))",
+          ".validate": "newData.hasChildren(['id', 'name', 'uploadedBy']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 300 && newData.child('uploadedBy').isString() && newData.child('uploadedBy').val().length <= 128 && (!newData.child('url').exists() || (newData.child('url').isString() && newData.child('url').val().length <= 2000)) && newData.child('private').val() !== true",
+          "ratings": {
+            "$uid": {
+              ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && $uid === auth.uid",
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            }
+          }
+        }
+      }
+    },
+    "2x18_docs_private": {
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+      "$subjectId": {
+        ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || root.child('2x18_sme').child($subjectId).val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === root.child('2x18_members').child(auth.uid).child('fullName').val())",
+        "$docId": {
+          ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || data.child('uploadedBy').val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === root.child('2x18_members').child(auth.uid).child('fullName').val())",
+          ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || ((root.child('2x18_sme').child($subjectId).val() === auth.uid || root.child('2x18_sme').child($subjectId).val() === root.child('2x18_members').child(auth.uid).child('fullName').val()) && ((!data.exists() && newData.exists() && newData.child('uploadedBy').val() === auth.uid) || (data.exists() && (data.child('uploadedBy').val() === auth.uid || !newData.exists())))))",
+          ".validate": "newData.hasChildren(['id', 'name', 'uploadedBy']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 300 && newData.child('uploadedBy').isString() && (!newData.child('url').exists() || (newData.child('url').isString() && newData.child('url').val().length <= 2000))"
+        }
+      }
     },
     "2x18_events": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$eventId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && data.child('createdBy').val() === auth.uid && (!newData.exists() || newData.child('createdBy').val() === data.child('createdBy').val())))",
+        ".validate": "newData.hasChildren(['id', 'title', 'date']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 300 && newData.child('date').isString() && newData.child('date').val().length <= 40 && (!newData.child('desc').exists() || (newData.child('desc').isString() && newData.child('desc').val().length <= 2000))"
+      }
     },
     "2x18_roadmap": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$yearKey": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['year']) && (newData.child('year').isNumber() || (newData.child('year').isString() && newData.child('year').val().length <= 16))"
+      }
     },
     "2x18_votes": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$voteId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['id', 'title']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 300 && (!newData.child('closed').exists() || newData.child('closed').isBoolean())",
+        "options": {
+          "$optKey": {
+            ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && data.parent().parent().child('closed').val() !== true && newData.child('createdBy').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['id', 'text']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200",
+            "votes": {
+              "$voterUid": {
+                ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && $voterUid === auth.uid && data.parent().parent().parent().parent().child('closed').val() !== true",
+                ".validate": "newData.isBoolean()"
+              }
+            }
+          }
+        }
+      }
     },
     "2x18_notifs": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$notifId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('senderId').val() === auth.uid))",
+        ".validate": "newData.hasChildren(['id', 'msg', 'senderId']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('msg').isString() && newData.child('msg').val().length > 0 && newData.child('msg').val().length <= 500 && newData.child('senderId').isString() && newData.child('senderId').val().length <= 128",
+        "readBy": {
+          "$uid": {
+            ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && $uid === auth.uid",
+            ".validate": "newData.isBoolean()"
+          }
+        }
+      }
     },
     "2x18_attendance": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$sessionId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['sessionId', 'sessionTitle', 'date']) && newData.child('sessionId').isString() && newData.child('sessionId').val().length > 0 && newData.child('sessionId').val().length <= 128 && newData.child('sessionTitle').isString() && newData.child('sessionTitle').val().length > 0 && newData.child('sessionTitle').val().length <= 300 && newData.child('date').isString() && newData.child('date').val().length <= 40",
+        "present": {
+          "$uid": {
+            ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ($uid === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+            ".validate": "newData.isBoolean()"
+          }
+        }
+      }
     },
     "2x18_reports": {
-      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
+      ".indexOn": ["status", "authorId"],
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (query.orderByChild === 'status' && query.equalTo === 'approved') || (query.orderByChild === 'authorId' && query.equalTo === auth.uid))",
       "$reportId": {
-        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('authorId').val() === auth.uid && newData.child('status').val() === 'pending') || (data.exists() && data.child('authorId').val() === auth.uid && (!newData.exists() ? data.child('status').val() === 'pending' : (newData.child('authorId').val() === data.child('authorId').val() && newData.child('status').val() === data.child('status').val()))))"
+        ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (data.child('status').val() === 'approved' || data.child('authorId').val() === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('authorId').val() === auth.uid && newData.child('status').val() === 'pending') || (data.exists() && data.child('authorId').val() === auth.uid && (!newData.exists() ? data.child('status').val() === 'pending' : (newData.child('authorId').val() === data.child('authorId').val() && newData.child('status').val() === data.child('status').val()))))",
+        ".validate": "newData.hasChildren(['id', 'title', 'authorId', 'status']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 300 && newData.child('authorId').isString() && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'approved') && (!newData.child('link').exists() || (newData.child('link').isString() && newData.child('link').val().length <= 2000)) && (!newData.child('description').exists() || (newData.child('description').isString() && newData.child('description').val().length <= 6000))"
       }
     },
     "2x18_vocab": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$setId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin' || (!data.exists() && newData.exists() && newData.child('authorId').val() === auth.uid) || (data.exists() && data.child('authorId').val() === auth.uid && (!newData.exists() || newData.child('authorId').val() === data.child('authorId').val())))",
+        ".validate": "newData.hasChildren(['id', 'title', 'authorId']) && newData.child('id').isString() && newData.child('id').val().length > 0 && newData.child('id').val().length <= 128 && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 200 && newData.child('authorId').isString() && newData.child('authorId').val().length <= 128"
+      }
     },
     "2x18_user_vocab": {
-      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
       "$userId": {
+        ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ($userId === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
         ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ($userId === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
       }
     },
     "2x18_quiz_history": {
-      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
       "$userId": {
+        ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ($userId === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
         ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ($userId === auth.uid || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
       }
     },
     "2x18_contributions": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$userId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000000"
+      }
     },
     "2x18_audit": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
       "$auditId": {
-        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (!data.exists() || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && ((!data.exists() && newData.exists() && newData.child('actorId').val() === auth.uid) || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['id', 'action', 'time', 'actorId']) && newData.child('id').isString() && newData.child('id').val().length <= 128 && newData.child('action').isString() && newData.child('action').val().length > 0 && newData.child('action').val().length <= 200 && newData.child('actorId').isString() && newData.child('actorId').val().length <= 128 && newData.child('time').isString() && newData.child('time').val().length <= 64 && (!newData.child('target').exists() || (newData.child('target').isString() && newData.child('target').val().length <= 300)) && (!newData.child('detail').exists() || (newData.child('detail').isString() && newData.child('detail').val().length <= 1000))"
       }
     },
     "2x18_semester_labels": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'"
+      "$semKey": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+      }
     },
     "2x18_ai_chats": {
       "$uid": {
@@ -104,7 +219,10 @@
     },
     "gamif_titles": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
+      "$titleId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['id', 'name']) && newData.child('id').isString() && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 100"
+      }
     },
     "gamif_awards": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
@@ -112,10 +230,13 @@
     },
     "gamif_seasons": {
       ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active'",
-      ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
+      "$seasonId": {
+        ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && (root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
+        ".validate": "newData.hasChildren(['id', 'name', 'createdAt']) && newData.child('id').isString() && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120"
+      }
     },
     "$other": {
-      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && $other.endsWith('_grades')",
+      ".read": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && $other.endsWith('_grades') && ($other === (auth.uid + '_grades') || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')",
       ".write": "auth != null && root.child('2x18_members').child(auth.uid).child('status').val() === 'active' && $other.endsWith('_grades') && ($other === (auth.uid + '_grades') || root.child('2x18_members').child(auth.uid).child('role').val() === 'core' || root.child('2x18_members').child(auth.uid).child('role').val() === 'super_admin')"
     }
   }

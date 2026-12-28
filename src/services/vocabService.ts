@@ -1,48 +1,34 @@
-// src/services/vocabService.js
+// src/services/vocabService.ts
 import { callAI, safeJson } from './aiService';
 
 /**
- * Suggest definitions, pronunciation, part of speech and examples for a list of words
- * @param {string[]} words 
+ * Suggest definitions, pronunciation, part of speech and examples for a list of words.
+ * Uses server-controlled `taskType: 'vocab_suggest'` (SEC-04) and structured object schema `{"items":[...]}`.
+ * @param {string[]} words
  */
-export const suggestDefinitions = async (words, source = '') => {
+export const suggestDefinitions = async (words: string[], source = '') => {
   if (!words || words.length === 0) return [];
 
-  const system = `You are a professional IELTS instructor and an expert in Technical English.
-Your task is to provide comprehensive vocabulary data. 
-Return ONLY valid JSON representing an array of objects.`;
-
   const exampleGuidance = source
-    ? `STRICTLY use or adapt authentic example sentences from the book/source: "${source}". The sentences should feel like they were written by the author of "${source}".`
-    : `Topic: Electronics, Semiconductors, IC Design, or Physics. Level: IELTS Band 6.0 style (Academic but clear).`;
+    ? `Use or adapt authentic example sentences from the book/source: "${source}".`
+    : `Topic: Electronics, Semiconductors, IC Design, or Physics. Level: IELTS Band 6.0 academic style.`;
 
-  const user = `For the following words: ${words.join(', ')}
-Provide: IPA, Type (n, v, adj, adv, phr v, idiom, collocation), Level (A1, A2, B1, B2, C1, C2), Concise Vietnamese Definition, and Example Sentence.
+  const user = `Words: ${words.join(', ')}
+Requirements:
+- Provide IPA, Type (n, v, adj, adv, phr v, idiom, collocation), Level (A1-C2), Concise Vietnamese Definition (max 3-5 words), Example Sentence (under 12 words), and Vietnamese translation (exampleVi).
+- Example context: ${exampleGuidance}`;
 
-STRICT REQUIREMENTS:
-1. Examples: ${exampleGuidance}
-2. Example Length: Under 12 words.
-3. Language: Professional and technical.
-
-Required JSON structure:
-[
-  {
-    "word": "...",
-    "definition": "Nghĩa tiếng Việt tối đa 3 từ",
-    "type": "...",
-    "level": "B2",
-    "ipa": "phiên âm chuẩn",
-    "example": "Sentence reflecting ${source || 'Academic context'}",
-    "exampleVi": "Dịch nghĩa ví dụ"
+  const text = await callAI('vocab_suggest', user, { temperature: 0.5 });
+  const result = safeJson(text, null);
+  const list = Array.isArray(result)
+    ? result
+    : Array.isArray(result?.items)
+      ? result.items
+      : Array.isArray(result?.words)
+        ? result.words
+        : null;
+  if (!list) {
+    throw new Error('AI trả về định dạng từ vựng không hợp lệ. Vui lòng thử lại.');
   }
-]`;
-
-  try {
-    const text = await callAI(system, user, { temperature: 0.5, responseMimeType: 'application/json' });
-    const result = safeJson(text, []);
-    return Array.isArray(result) ? result : [];
-  } catch (error) {
-    console.error('[VocabAI] Error suggesting definitions:', error);
-    return [];
-  }
+  return list;
 };

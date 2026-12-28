@@ -1,3 +1,5 @@
+import { normalizeTimeStr } from '../utils/stringUtils';
+
 export async function requestNotificationPermission() {
   if (!('Notification' in window)) return 'denied';
   if (Notification.permission !== 'default') return Notification.permission;
@@ -26,6 +28,13 @@ const delivered = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 const MAX_DELAY = 2_147_000_000;
 
+export function computeReminderTimestamp(event: Pick<Reminder, 'date' | 'startTime' | 'reminderMinutes'>): number {
+  if (!event?.date || !(Number(event.reminderMinutes) > 0)) return NaN;
+  // LOG-21: Normalize single-digit hour ('9:00' -> '09:00') before constructing ISO datetime
+  const normalizedTime = normalizeTimeStr(event.startTime) || '08:00';
+  return new Date(`${event.date}T${normalizedTime}:00+07:00`).getTime() - Number(event.reminderMinutes) * 60000;
+}
+
 function armTimer() {
   clearTimeout(timer);
   const next = [...reminders.values()].sort((a, b) => a.at - b.at)[0];
@@ -40,16 +49,20 @@ function armTimer() {
       delivered.add(key);
       if (delivered.size > 1000) delivered.delete(delivered.values().next().value!);
       // Skip very stale notifications after the device wakes from sleep.
-      if (now - at < 15 * 60 * 1000) void showNotification(`⏰ Nhắc nhở: ${event.title}`, `Sự kiện lúc ${event.startTime || '08:00'} (${event.date})`, { tag: `reminder-${id}`, data: { url: '/calendar' } });
+      if (now - at < 15 * 60 * 1000) {
+        const displayTime = normalizeTimeStr(event.startTime) || '08:00';
+        void showNotification(`⏰ Nhắc nhở: ${event.title}`, `Sự kiện lúc ${displayTime} (${event.date})`, { tag: `reminder-${id}`, data: { url: '/calendar' } });
+      }
     });
     armTimer();
   }, Math.min(MAX_DELAY, Math.max(0, next.at - Date.now())));
 }
+
 export function scheduleReminder(event: Reminder) {
   if (!event.id) return;
   reminders.delete(event.id);
-  const at = new Date(`${event.date}T${event.startTime || '08:00'}:00+07:00`).getTime() - Number(event.reminderMinutes) * 60000;
-  if (Number(event.reminderMinutes) > 0 && Number.isFinite(at) && at > Date.now()) reminders.set(event.id, { event, at });
+  const at = computeReminderTimestamp(event);
+  if (Number.isFinite(at) && at > Date.now()) reminders.set(event.id, { event, at });
   armTimer();
 }
 export function cancelReminder(id: string) { reminders.delete(id); armTimer(); }
@@ -57,8 +70,11 @@ export function syncAllReminders(events: Reminder[] = []) {
   reminders.clear(); clearTimeout(timer);
   events.forEach(event => {
     if (!event.id) return;
-    const at = new Date(`${event.date}T${event.startTime || '08:00'}:00+07:00`).getTime() - Number(event.reminderMinutes) * 60000;
-    if (Number(event.reminderMinutes) > 0 && Number.isFinite(at) && at > Date.now()) reminders.set(event.id, { event, at });
+    const at = computeReminderTimestamp(event);
+    if (Number.isFinite(at) && at > Date.now()) reminders.set(event.id, { event, at });
   });
   armTimer();
+}
+export function getScheduledReminderCount(): number {
+  return reminders.size;
 }

@@ -1,38 +1,35 @@
 import React, { useMemo } from 'react';
 import { BarChart2 } from 'lucide-react';
-import { subjectDatabase } from '../../data';
+import { calcGpaStats } from '../../utils/gradeUtils';
 import ProgressRing from '../ui/ProgressRing';
 
-export function LearningProgressCard({ myGrades, allGrades, members }: any) {
-  const { myPct, groupPct, myDone, myLearning, totalSubs } = useMemo(() => {
-    let myDone = 0,
-      myLearning = 0;
-    const total = subjectDatabase.length;
-    subjectDatabase.forEach(sub => {
-      const g = myGrades[sub.id];
-      if (!g) return;
-      if (g.status === 'Đã học' || g.status === 'Được miễn' || g.status === 'Đạt') myDone++;
-      else if (g.status === 'Đang học') myLearning++;
-    });
-    const myP = Math.round((myDone / total) * 100);
+const REQUIRED_CREDITS = 133;
 
-    let totalProg = 0,
-      countProg = 0;
-    members.forEach((m: any) => {
-      const g = allGrades[m.id] || {};
-      let done = 0;
-      subjectDatabase.forEach(sub => {
-        const sg = g[sub.id];
-        if (sg?.status === 'Đã học' || sg?.status === 'Được miễn' || sg?.status === 'Đạt') done++;
-      });
-      if (done > 0) {
-        totalProg += done;
+export function LearningProgressCard({ myGrades, allGrades, members }: any) {
+  const { myPct, groupPct, myCredits, myDone, myLearning, myFailedCount } = useMemo(() => {
+    const myStats = calcGpaStats(myGrades);
+    const myP = Math.min(100, Math.round((myStats.credits / REQUIRED_CREDITS) * 100));
+
+    let totalCreditPct = 0;
+    let countProg = 0;
+    (members || []).forEach((m: any) => {
+      const g = allGrades?.[m.id] || {};
+      const stats = calcGpaStats(g);
+      if (stats.credits > 0 || stats.done > 0) {
+        totalCreditPct += Math.min(100, (stats.credits / REQUIRED_CREDITS) * 100);
         countProg++;
       }
     });
-    const grpP = countProg > 0 ? Math.round((totalProg / (countProg * total)) * 100) : 0;
+    const grpP = countProg > 0 ? Math.round(totalCreditPct / countProg) : 0;
 
-    return { myPct: myP, groupPct: grpP, myDone, myLearning, totalSubs: total };
+    return {
+      myPct: myP,
+      groupPct: grpP,
+      myCredits: myStats.credits,
+      myDone: myStats.done,
+      myLearning: myStats.learning,
+      myFailedCount: myStats.failed?.length || 0,
+    };
   }, [myGrades, allGrades, members]);
 
   const segments = [
@@ -51,13 +48,15 @@ export function LearningProgressCard({ myGrades, allGrades, members }: any) {
       bg: 'bg-[#4285F4]/12 border-[#4285F4]/25',
     },
     {
-      label: 'Chưa học',
+      label: 'Còn lại (TC)',
       marker: '■',
-      count: totalSubs - myDone - myLearning,
-      textColor: 'text-[var(--text-secondary)]',
+      count: Math.max(0, REQUIRED_CREDITS - myCredits),
+      textColor: myFailedCount > 0 ? 'text-[#EA4335]' : 'text-[var(--text-secondary)]',
       bg: 'bg-[var(--bg-subtle)] border-[var(--border-default)]',
     },
   ];
+
+  const showGroupCompare = (members || []).length > 1;
 
   return (
     <div className="glass overflow-hidden">
@@ -65,12 +64,11 @@ export function LearningProgressCard({ myGrades, allGrades, members }: any) {
         <div className="w-8 h-8 rounded-xl bg-[#4285F4]/15 flex items-center justify-center text-[#4285F4]">
           <BarChart2 className="w-4 h-4" strokeWidth={1.85} />
         </div>
-        <h3 className="font-bold text-[var(--text-primary)] text-sm">Tiến độ học tập</h3>
+        <h3 className="font-bold text-[var(--text-primary)] text-sm">Tiến độ tích lũy tín chỉ</h3>
       </div>
 
       <div className="p-5 space-y-4">
-        {/* Apple Fitness / Health style dual progress rings */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className={`grid ${showGroupCompare ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
           <div className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-default)]">
             <ProgressRing
               value={myPct}
@@ -78,41 +76,43 @@ export function LearningProgressCard({ myGrades, allGrades, members }: any) {
               size={54}
               thickness={6}
               color="#4285F4"
-              label="Tiến độ hoàn thành môn học cá nhân"
-              valueText={`${myPct}% (${myDone}/${totalSubs} môn)`}
+              label="Tiến độ tích lũy tín chỉ cá nhân"
+              valueText={`${myPct}% (${myCredits}/${REQUIRED_CREDITS} TC)`}
             >
               <span className="text-xs font-black text-[#4285F4]">{myPct}%</span>
             </ProgressRing>
             <div className="min-w-0">
               <div className="text-xs font-extrabold text-[var(--text-primary)]">Cá nhân bạn</div>
               <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                {myDone}/{totalSubs} môn
+                {myCredits}/{REQUIRED_CREDITS} TC đạt
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-default)]">
-            <ProgressRing
-              value={groupPct}
-              max={100}
-              size={54}
-              thickness={6}
-              color="#34A853"
-              label="Tiến độ hoàn thành trung bình của nhóm"
-              valueText={`${groupPct}% (${members.length} thành viên)`}
-            >
-              <span className="text-xs font-black text-[#34A853]">{groupPct}%</span>
-            </ProgressRing>
-            <div className="min-w-0">
-              <div className="text-xs font-extrabold text-[var(--text-primary)]">TB nhóm</div>
-              <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                {members.length} thành viên
+          {showGroupCompare && (
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-default)]">
+              <ProgressRing
+                value={groupPct}
+                max={100}
+                size={54}
+                thickness={6}
+                color="#34A853"
+                label="Tiến độ tích lũy trung bình của nhóm"
+                valueText={`${groupPct}% (${members.length} thành viên)`}
+              >
+                <span className="text-xs font-black text-[#34A853]">{groupPct}%</span>
+              </ProgressRing>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-[var(--text-primary)]">TB nhóm</div>
+                <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                  {members.length} thành viên
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
-        {myPct > 0 && (
+        {showGroupCompare && myPct > 0 && (
           <div
             className={`text-center text-xs font-bold px-3.5 py-2.5 rounded-2xl tabular-nums ${
               myPct >= groupPct
@@ -121,8 +121,8 @@ export function LearningProgressCard({ myGrades, allGrades, members }: any) {
             }`}
           >
             {myPct >= groupPct
-              ? `↑ Bạn học nhanh hơn TB nhóm ${myPct - groupPct}%`
-              : `↓ Bạn cần cố gắng hơn ${groupPct - myPct}% so với TB nhóm`}
+              ? `↑ Bạn tích lũy nhanh hơn TB nhóm ${myPct - groupPct}%`
+              : `↓ Bạn chậm hơn TB nhóm ${groupPct - myPct}% tín chỉ`}
           </div>
         )}
 

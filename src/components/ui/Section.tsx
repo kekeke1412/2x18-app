@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 
-export const Section = ({ icon: Icon, title, children, defaultOpen = true, badge }) => {
+export const Section = ({ icon: Icon, title, children, defaultOpen = true, badge = undefined }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <motion.div

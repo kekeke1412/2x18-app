@@ -30,20 +30,20 @@ export function StatCard({ icon: Icon, label, value, sub, color, valueClass, to,
 
   const content = (
     <>
-      <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${theme.badge}`}>
-        <Icon className="w-5 h-5" strokeWidth={1.85} />
+      <div className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 ${theme.badge}`}>
+        <Icon className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.85} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className={`w-1.5 h-1.5 rounded-full ${theme.dot}`} aria-hidden="true" />
-          <span className="text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider truncate">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${theme.dot}`} aria-hidden="true" />
+          <span className="text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wide leading-tight break-words">
             {label}
           </span>
         </div>
-        <div className={`text-2xl font-black tabular-nums leading-tight mt-0.5 ${valueClass || 'text-[var(--text-primary)]'}`}>
+        <div className={`text-xl sm:text-2xl font-black tabular-nums leading-tight mt-0.5 ${valueClass || 'text-[var(--text-primary)]'}`}>
           {value}
         </div>
-        <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">{sub}</div>
+        <div className="text-[11px] font-medium text-[var(--text-secondary)] leading-tight">{sub}</div>
       </div>
     </>
   );
@@ -60,12 +60,12 @@ export function StatCard({ icon: Icon, label, value, sub, color, valueClass, to,
         <Link
           to={to}
           state={navState}
-          className="flex items-center gap-3.5 p-4 hover:bg-[var(--bg-subtle)]/50 transition-colors w-full h-full min-h-[84px]"
+          className="flex items-center gap-2.5 sm:gap-3.5 p-3 sm:p-4 hover:bg-[var(--bg-subtle)]/50 transition-colors w-full h-full min-h-[84px]"
         >
           {content}
         </Link>
       ) : (
-        <div className="flex items-center gap-3.5 p-4 min-h-[84px]">{content}</div>
+        <div className="flex items-center gap-2.5 sm:gap-3.5 p-3 sm:p-4 min-h-[84px]">{content}</div>
       )}
     </motion.div>
   );

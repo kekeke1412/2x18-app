@@ -1,3 +1,5 @@
+> **[DEPRECATED / LỊCH SỬ]** Tài liệu này thuộc giai đoạn thử nghiệm Supabase ban đầu và **không còn áp dụng**. Ứng dụng `2X18-app` hiện chạy trên Firebase Auth + Realtime Database + Vercel Serverless (xem `README.md` và `MIGRATION_GUIDE.md`).
+
 # 🚀 HƯỚNG DẪN DEPLOY 2X18 CORE APP
 
 ## Cấu trúc thư mục hoàn chỉnh
@@ -217,7 +219,7 @@ Redirect URLs: https://2x18-core.vercel.app/**
 - [ ] Environment variables đã thêm trên Vercel
 - [ ] Test đăng ký + đăng nhập thật
 - [ ] Test trên mobile (Chrome DevTools → Responsive)
-- [ ] Super Admin MSSV `25000723` đã được tạo
+- [ ] Tài khoản Super Admin đã được tạo và gán quyền trên cơ sở dữ liệu
 
 ---
 

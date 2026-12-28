@@ -8,15 +8,7 @@
 
     <!-- ── Color Scheme & FOUC Prevention (Light / Dark / System) ── -->
     <meta name="color-scheme" content="light dark" />
-    <script>
-      try {
-        var storedScheme = localStorage.getItem("color-scheme");
-        if (storedScheme === "light" || storedScheme === "dark") {
-          document.querySelector('meta[name="color-scheme"]').content = storedScheme;
-          document.documentElement.dataset.theme = storedScheme;
-        }
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
 
     <!-- ── PWA / App meta ── -->
     <link rel="manifest" href="/manifest.json" />

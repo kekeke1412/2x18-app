@@ -8,6 +8,7 @@ interface GlassDialogProps {
   subtitle?: string;
   variant?: 'modal' | 'sheet';
   maxWidthClass?: string;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -18,6 +19,7 @@ export function GlassDialog({
   subtitle,
   variant = 'modal',
   maxWidthClass = 'max-w-md',
+  footer,
   children,
 }: GlassDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -42,7 +44,8 @@ export function GlassDialog({
     }
   }, [open]);
 
-  // Mandatory fallback for browsers without native <dialog closedby="any"> support
+  // Fallback for browsers without native <dialog closedby="any"> support:
+  // Require both pointerdown and pointerup outside the dialog box so drag-selection doesn't dismiss.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !open) return;
@@ -52,20 +55,31 @@ export function GlassDialog({
       'closedBy' in HTMLDialogElement.prototype;
 
     if (!hasNativeClosedBy) {
-      const handleBackdropClick = (event: MouseEvent) => {
-        if (event.target !== dialog) return;
+      const isOutside = (event: PointerEvent) => {
         const rect = dialog.getBoundingClientRect();
-        const isDialogContent =
-          rect.top <= event.clientY &&
-          event.clientY <= rect.top + rect.height &&
-          rect.left <= event.clientX &&
-          event.clientX <= rect.left + rect.width;
-
-        if (isDialogContent) return;
-        dialog.close();
+        return (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        );
       };
-      dialog.addEventListener('click', handleBackdropClick);
-      return () => dialog.removeEventListener('click', handleBackdropClick);
+      let pressedOutside = false;
+      const handlePointerDown = (event: PointerEvent) => {
+        pressedOutside = isOutside(event);
+      };
+      const handlePointerUp = (event: PointerEvent) => {
+        if (pressedOutside && isOutside(event)) {
+          dialog.close();
+        }
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', handlePointerDown);
+      dialog.addEventListener('pointerup', handlePointerUp);
+      return () => {
+        dialog.removeEventListener('pointerdown', handlePointerDown);
+        dialog.removeEventListener('pointerup', handlePointerUp);
+      };
     }
   }, [open]);
 
@@ -115,29 +129,31 @@ export function GlassDialog({
           ? { transform: `translateY(${dragOffsetY}px)`, transition: 'none' }
           : undefined
       }
-      className={`glass-strong p-0 text-[var(--text-primary)] outline-none ${
+      className={`glass-strong p-0 text-[var(--text-primary)] outline-none max-h-[calc(100dvh-1.5rem)] overflow-hidden flex-col open:flex ${
         isSheet
-          ? 'fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none rounded-t-[28px] rounded-b-none border-b-0 pb-[env(safe-area-inset-bottom,16px)] sm:inset-auto sm:m-auto sm:w-full sm:max-w-md sm:rounded-[26px]'
-          : `m-auto w-[calc(100%-1.5rem)] ${maxWidthClass} rounded-[26px]`
+          ? `fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none rounded-t-[28px] rounded-b-none border-b-0 pb-[env(safe-area-inset-bottom,16px)] sm:inset-0 sm:m-auto sm:w-[calc(100%-2rem)] ${maxWidthClass} sm:rounded-[26px] sm:border-b sm:pb-0`
+          : `fixed inset-0 m-auto w-[calc(100%-1.5rem)] ${maxWidthClass} rounded-[26px]`
       }`}
     >
-      {/* Pull handle for mobile bottom sheet */}
-      <div
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        className="flex flex-col items-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing sm:hidden"
-      >
-        <div className="w-10 h-1.5 rounded-full bg-[var(--border-default)]" />
-      </div>
+      {/* Pull handle ONLY for mobile bottom sheet (UI-07) */}
+      {isSheet && (
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="flex flex-col items-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing sm:hidden shrink-0"
+        >
+          <div className="w-10 h-1.5 rounded-full bg-[var(--border-default)]" />
+        </div>
+      )}
 
-      <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-default)]">
+      <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-default)] shrink-0">
         <div className="min-w-0">
-          <h1 id={titleId} className="text-base font-extrabold text-[var(--text-primary)] truncate">
+          <h1 id={titleId} className="text-base font-extrabold text-[var(--text-primary)] leading-snug">
             {title}
           </h1>
           {subtitle && (
-            <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">{subtitle}</p>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">{subtitle}</p>
           )}
         </div>
         <form method="dialog">
@@ -145,14 +161,20 @@ export function GlassDialog({
             type="submit"
             value="cancel"
             aria-label="Đóng hộp thoại"
-            className="w-9 h-9 rounded-full flex items-center justify-center bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors spring-press"
+            className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors spring-press shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
       </div>
 
-      <div className="p-5 max-h-[78dvh] overflow-y-auto custom-scrollbar">{children}</div>
+      <div className="p-5 flex-1 min-h-0 overflow-y-auto custom-scrollbar">{children}</div>
+
+      {footer && (
+        <div className="px-5 py-3.5 border-t border-[var(--border-default)] bg-[var(--bg-subtle)]/60 shrink-0">
+          {footer}
+        </div>
+      )}
     </dialog>
   );
 }

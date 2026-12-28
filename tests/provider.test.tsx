@@ -11,6 +11,9 @@ const mock = vi.hoisted(() => ({
 vi.mock('../src/firebase', () => ({ auth: mock.auth, db: {} }));
 vi.mock('firebase/database', () => ({
   ref: (_db: unknown, path: string) => path,
+  query: (target: unknown) => target,
+  orderByChild: (field: string) => field,
+  equalTo: (val: unknown) => val,
   get: async (path: string) => ({ val: () => mock.values[path] ?? null }),
   set: mock.write, update: mock.write,
   runTransaction: async (path: string, transform: any) => { mock.write(path, transform(mock.values[path] ?? null)); return { committed: true }; },

@@ -1,9 +1,10 @@
 /* global clients */
 // public/sw.js — Service Worker cho 2X18 PWA
-const CACHE_NAME = '2x18-v3';
+const CACHE_NAME = '2x18-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
+  '/theme-init.js',
   '/manifest.json',
   '/icon-192.jpg',
 ];
@@ -48,16 +49,29 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// ── Push notifications ────────────────────────────────────────────────────
+// ── Push notifications (SEC-12: resilient JSON / plain-text payload parsing) ──
 self.addEventListener('push', (event) => {
-  const data = event.data?.json() || {};
+  let data = {};
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') data = parsed;
+    } catch {
+      try {
+        const text = event.data.text();
+        if (text) data = { body: text };
+      } catch {
+        data = {};
+      }
+    }
+  }
   const title = data.title || '2X18 — Thông báo mới';
   const options = {
-    body:  data.body  || 'Có hoạt động mới trong nhóm.',
-    icon:  '/icon-192.jpg',
+    body: data.body || 'Có hoạt động mới trong nhóm.',
+    icon: '/icon-192.jpg',
     badge: '/icon-192.jpg',
-    tag:   data.tag   || 'notif',
-    data:  { url: data.url || '/' },
+    tag: data.tag || 'notif',
+    data: { url: data.url || '/' },
     vibrate: [100, 50, 100],
   };
   event.waitUntil(self.registration.showNotification(title, options));
@@ -70,15 +84,12 @@ self.addEventListener('notificationclick', (event) => {
   const url = target.origin === self.location.origin ? target.href : self.location.origin;
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // Nếu tab đã mở → focus và navigate
       for (const client of clientList) {
         if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
           return client.navigate(url).then(() => client.focus());
         }
       }
-      // Không có tab → mở mới
       if (clients.openWindow) return clients.openWindow(url);
     })
   );
 });
-

@@ -12,17 +12,64 @@ export const localDateStr = (date: Date = new Date()): string => {
   return `${y}-${m}-${d}`;
 };
 
+/**
+ * Normalizes `H:MM` or `HH:MM` into zero-padded `HH:MM`, or returns null if invalid.
+ */
+export const normalizeTimeStr = (time?: string | null): string | null => {
+  if (!time) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(time).trim());
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+};
+
+/**
+ * Validates that endTime > startTime when both are provided (LOG-16).
+ */
+export const isValidTimeRange = (startTime?: string | null, endTime?: string | null): boolean => {
+  if (!startTime || !endTime) return true;
+  const s = normalizeTimeStr(startTime);
+  const e = normalizeTimeStr(endTime);
+  if (!s || !e) return false;
+  return e > s;
+};
+
+/**
+ * Computes local calendar day difference between `deadline` and `refDate` (LOG-21).
+ * - Rejects impossible calendar dates (e.g. '2026-02-31') -> 999.
+ * - Preserves timezone offsets (`Z` / `±HH:MM`) on ISO datetime strings by converting to local date.
+ */
 export const daysDiffLocal = (deadline?: string | null, refDate: Date = new Date()): number => {
   if (!deadline) return 999;
   const raw = String(deadline).trim();
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
-  const target = m
-    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-    : new Date(raw);
+  if (!raw) return 999;
+
+  // Validate YYYY-MM-DD prefix calendar validity (prevents JS Date rollover like Feb 31 -> Mar 3)
+  const datePrefix = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(raw);
+  if (datePrefix) {
+    const y = Number(datePrefix[1]);
+    const m = Number(datePrefix[2]);
+    const d = Number(datePrefix[3]);
+    const check = new Date(y, m - 1, d);
+    if (check.getFullYear() !== y || check.getMonth() !== m - 1 || check.getDate() !== d) {
+      return 999;
+    }
+  }
+
+  let target: Date;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-').map(Number);
+    target = new Date(y, m - 1, d);
+  } else {
+    target = new Date(raw);
+  }
   if (Number.isNaN(target.getTime())) return 999;
-  target.setHours(0, 0, 0, 0);
+
+  const targetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate());
   const today = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-  return Math.round((target.getTime() - today.getTime()) / 86400000);
+  return Math.round((targetDay.getTime() - today.getTime()) / 86400000);
 };
 
 export const safeExternalUrl = (

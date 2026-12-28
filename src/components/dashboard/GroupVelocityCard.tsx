@@ -10,50 +10,70 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { subjectDatabase } from '../../data';
+import { subjectDatabase, calculateHe10, getHe4 } from '../../data';
+import { clampScore } from '../../utils/gradeUtils';
+
+/**
+ * Computes average completed (passed) subjects per active member WITHIN each semester (LOG-10).
+ * Divides semester `sem` total by the exact number of members who have data in semester `sem`.
+ */
+export function computeGroupSemesterVelocity(allGrades: Record<string, any> = {}, members: any[] = []) {
+  const semStats: Record<string, { total: number; memberIds: Set<string> }> = {};
+
+  members.forEach((m: any) => {
+    const g = allGrades?.[m.id] || {};
+    subjectDatabase.forEach(sub => {
+      const sg = g[sub.id];
+      if (!sg || !sg.semester) return;
+      let passed = false;
+      if (sg.status === 'Đạt' || sg.status === 'Được miễn') {
+        passed = true;
+      } else if (sg.status === 'Đã học') {
+        if (sub.excludeCPA) {
+          passed = true;
+        } else {
+          const h10 = calculateHe10(clampScore(sg.cc), clampScore(sg.gk), clampScore(sg.ck));
+          passed = h10 === null || getHe4(h10) >= 1.0;
+        }
+      }
+      if (!passed) return;
+      const sem = String(sg.semester).trim();
+      if (!sem) return;
+      if (!semStats[sem]) semStats[sem] = { total: 0, memberIds: new Set() };
+      semStats[sem].total += 1;
+      semStats[sem].memberIds.add(String(m.id));
+    });
+  });
+
+  const avgPerSem: Record<string, number> = {};
+  Object.entries(semStats).forEach(([k, v]) => {
+    if (v.memberIds.size > 0) {
+      avgPerSem[k] = Number((v.total / v.memberIds.size).toFixed(1));
+    }
+  });
+
+  const keys = Object.keys(avgPerSem).sort((a, b) => Number(a) - Number(b));
+  let latestTrend = 0;
+  let alertMsg: string | null = null;
+  if (keys.length >= 2) {
+    const last = avgPerSem[keys[keys.length - 1]];
+    const prev = avgPerSem[keys[keys.length - 2]];
+    latestTrend = Number((last - prev).toFixed(1));
+    if (latestTrend < -0.5 && prev > 0) {
+      const pct = Math.round((Math.abs(latestTrend) / prev) * 100);
+      alertMsg = `Nhóm đang chậm tiến độ ${pct}% so với kỳ trước — cần tổ chức buổi học bù! 📢`;
+    }
+  }
+  return { semVelocity: avgPerSem, latestTrend, alertMsg };
+}
 
 export function GroupVelocityCard({ allGrades, members }: any) {
   const patternId = useId().replace(/:/g, '');
 
-  const { semVelocity, latestTrend, alertMsg } = useMemo(() => {
-    const semMap: Record<string, number> = {};
-    let activeMemberCount = 0;
-
-    members.forEach((m: any) => {
-      const g = allGrades[m.id] || {};
-      let hasSemData = false;
-      subjectDatabase.forEach(sub => {
-        const sg = g[sub.id];
-        if (sg?.status === 'Đã học' && sg.semester) {
-          const sem = String(sg.semester);
-          semMap[sem] = (semMap[sem] || 0) + 1;
-          hasSemData = true;
-        }
-      });
-      if (hasSemData) activeMemberCount++;
-    });
-
-    if (!activeMemberCount) return { semVelocity: {}, latestTrend: 0, alertMsg: null };
-
-    const avgPerSem: Record<string, number> = {};
-    Object.entries(semMap).forEach(([k, v]) => {
-      avgPerSem[k] = Number((v / activeMemberCount).toFixed(1));
-    });
-
-    const keys = Object.keys(avgPerSem).sort((a, b) => Number(a) - Number(b));
-    let latestTrend = 0;
-    let alertMsg: string | null = null;
-    if (keys.length >= 2) {
-      const last = avgPerSem[keys[keys.length - 1]];
-      const prev = avgPerSem[keys[keys.length - 2]];
-      latestTrend = last - prev;
-      if (latestTrend < -0.5 && prev > 0) {
-        const pct = Math.round((Math.abs(latestTrend) / prev) * 100);
-        alertMsg = `Nhóm đang chậm tiến độ ${pct}% so với kỳ trước — cần tổ chức buổi học bù! 📢`;
-      }
-    }
-    return { semVelocity: avgPerSem, latestTrend, alertMsg };
-  }, [allGrades, members]);
+  const { semVelocity, latestTrend, alertMsg } = useMemo(
+    () => computeGroupSemesterVelocity(allGrades, members),
+    [allGrades, members]
+  );
 
   const semKeys = Object.keys(semVelocity).sort((a, b) => Number(a) - Number(b));
 

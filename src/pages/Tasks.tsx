@@ -1,9 +1,8 @@
-// @ts-nocheck
 // src/pages/Tasks.jsx
 import React, { useState } from 'react';
 import {
   ClipboardList, Clock, FileText, Plus, CheckCircle2, Circle,
-  AlertCircle, Folder, Trash2, X, Link,
+  AlertCircle, Folder, Trash2, X, Link, Pencil,
   ChevronDown, ChevronUp, BookOpen, Sparkles, Loader2, User as UserIcon
 } from 'lucide-react';
 import { suggestTaskAssignment } from '../services/aiService';
@@ -11,10 +10,12 @@ import { subjectDatabase } from '../data';
 import { useApp } from '../context/AppContext';
 import { uploadToDrive } from '../services/googleApi';
 import { daysDiffLocal, localDateStr, safeExternalUrl, isImeComposing } from '../utils/stringUtils';
+import { UPLOAD_ACCEPT_ATTR, validateUploadFile } from '../utils/fileValidation';
 import {
   useMembers, useTasks, useSmeMap, useDocs, useSubjectTasks
 } from '../hooks/useDomainQueries';
 import { motion, AnimatePresence } from 'framer-motion';
+import GlassDialog from '../components/ui/GlassDialog';
 
 // Safe array coerce – Firebase may return object with numeric keys
 const toArr = v => {
@@ -42,10 +43,12 @@ export default function Tasks() {
   const {
     currentUser, grades: allGrades,
     addTask:    ctxAddTask,
+    editTask:   ctxEditTask,
     deleteTask: ctxDeleteTask,
     toggleTask: ctxToggleTask,
     addDoc:     ctxAddDoc,
     deleteDoc:  ctxDeleteDoc,
+    getMemberById,
     toast,
   } = useApp();
 
@@ -59,14 +62,23 @@ export default function Tasks() {
   const isCore = currentUser?.role === 'core' || currentUser?.role === 'super_admin';
   const isSuperAdmin = currentUser?.role === 'super_admin';
   const myGrades = allGrades[currentUser?.id] || {};
-  const myTasks = tasks.filter((t: any) => t.userId === currentUser?.id || (Array.isArray(t.assignees) && t.assignees.includes(currentUser?.id)));
+  const isAssignedToMe = (t: any) =>
+    t.userId === currentUser?.id || (Array.isArray(t.assignees) && t.assignees.includes(currentUser?.id));
+  const myTasks = tasks.filter(isAssignedToMe);
   const grades = myGrades;
 
-  const profile = currentUser || {};
+  const profile: any = currentUser || {};
   const myName  = profile.fullName || '';
 
   const [activeTab,  setActiveTab]  = useState('tasks');
+  const [taskScope,  setTaskScope]  = useState('mine'); // 'mine' | 'assigned' | 'all' (Core/Admin)
+  const taskPageKey = `${activeTab}|${taskScope}`;
+  const [pagination, setPagination] = useState({ key: taskPageKey, count: 25 });
+  const visibleLimit = pagination.key === taskPageKey ? pagination.count : 25;
   const [isAdding,   setIsAdding]   = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
+  const [editForm, setEditForm] = useState({ code: '', title: '', date: '', type: 'Bắt buộc', assigneeId: '' });
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [uploadSub,  setUploadSub]  = useState(null);
   const [expandProg, setExpandProg] = useState({});
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -103,6 +115,40 @@ export default function Tasks() {
     setNewTask({ code:'', title:'', date:'', type:'Bắt buộc', assigneeId: currentUser?.id });
   };
 
+  const openEditTask = (t) => {
+    setEditingTask(t);
+    setEditForm({
+      code: t.code || t.subjectId || '',
+      title: t.task || '',
+      date: t.deadline || t.date || '',
+      type: t.type || 'Bắt buộc',
+      assigneeId: t.userId || (Array.isArray(t.assignees) && t.assignees[0]) || currentUser?.id || '',
+    });
+  };
+
+  const handleSaveEditTask = async () => {
+    if (!editingTask || !editForm.code || !editForm.title.trim() || !editForm.date || isSavingEdit) return;
+    setIsSavingEdit(true);
+    try {
+      const nextAssignee = (isCore || isSuperAdmin)
+        ? (editForm.assigneeId || editingTask.userId || currentUser?.id)
+        : (editingTask.userId || currentUser?.id);
+      const saved = await ctxEditTask(editingTask.id, {
+        code: editForm.code,
+        subjectId: editForm.code,
+        task: editForm.title.trim(),
+        deadline: editForm.date,
+        date: editForm.date,
+        type: editForm.type,
+        userId: nextAssignee,
+        assignees: [nextAssignee],
+      });
+      if (saved) setEditingTask(null);
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   const handleAiSuggest = async () => {
     if (!newTask.title.trim()) return;
     setIsAiLoading(true);
@@ -130,11 +176,36 @@ export default function Tasks() {
     }
   };
 
-  const sortedMyTasks = [...myTasks].sort((a, b) => daysDiffLocal(a.deadline) - daysDiffLocal(b.deadline));
-  const pendingTasks = sortedMyTasks.filter(t => !t.done);
-  const completedTasks = sortedMyTasks.filter(t => t.done);
+  const assignedOtherTasks = tasks.filter((t: any) => !isAssignedToMe(t));
+  const scopedTasks = !(isCore || isSuperAdmin)
+    ? myTasks
+    : taskScope === 'assigned'
+      ? assignedOtherTasks
+      : taskScope === 'all'
+        ? tasks
+        : myTasks;
+
+  const sortedScopedTasks = [...scopedTasks].sort((a, b) => daysDiffLocal(a.deadline) - daysDiffLocal(b.deadline));
+  const pendingTasks = sortedScopedTasks.filter(t => !t.done);
+  const completedTasks = sortedScopedTasks.filter(t => t.done);
   const overdue  = pendingTasks.filter(t => daysDiffLocal(t.deadline) < 0);
   const upcoming = pendingTasks.filter(t => daysDiffLocal(t.deadline) >= 0);
+
+  const visibleOverdue = overdue.slice(0, visibleLimit);
+  const visibleUpcoming = upcoming.slice(0, visibleLimit);
+  const visibleCompleted = completedTasks.slice(0, visibleLimit);
+  const hasMoreTasks =
+    overdue.length > visibleLimit ||
+    upcoming.length > visibleLimit ||
+    completedTasks.length > visibleLimit;
+
+  const resolveAssigneeName = (t: any) => {
+    const uid = t.userId || (Array.isArray(t.assignees) ? t.assignees[0] : null);
+    if (!uid) return '';
+    if (uid === currentUser?.id) return myName || 'Bản thân';
+    const member = getMemberById?.(uid) || members.find((m: any) => m.id === uid);
+    return member?.fullName || '';
+  };
 
   // Tính tiến độ từ checklist (subjectTasks)
   const getChecklistProgress = (subId) => {
@@ -166,7 +237,7 @@ export default function Tasks() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
         <AnimatePresence mode="wait">
           {/* ── TAB: TASKS ──────────────────────────────────────────────────── */}
           {activeTab==='tasks' && (
@@ -178,9 +249,33 @@ export default function Tasks() {
               transition={{ duration: 0.3 }}
               className="space-y-5"
             >
-              {/* Thêm task */}
-              <div className="flex justify-between items-center">
-                <h2 className="text-sm font-bold text-gray-400">DANH SÁCH TASK</h2>
+              {/* Thêm task & bộ lọc phạm vi cho Core */}
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm font-bold text-gray-400">DANH SÁCH TASK</h2>
+                  {(isCore || isSuperAdmin) && (
+                    <div className="flex bg-[#1a1a1a] border border-gray-800 p-0.5 rounded-xl">
+                      {[
+                        ['mine', `Task của tôi (${myTasks.length})`],
+                        ['assigned', `Task đã giao (${assignedOtherTasks.length})`],
+                        ['all', `Tất cả nhóm (${tasks.length})`],
+                      ].map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setTaskScope(key)}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                            taskScope === key
+                              ? 'bg-blue-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button onClick={()=>setIsAdding(v=>!v)}
                   className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-lg shadow-blue-900/20">
                   <Plus className="w-3.5 h-3.5"/>
@@ -198,14 +293,16 @@ export default function Tasks() {
                   >
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-black text-blue-400 uppercase tracking-widest">Thêm nhiệm vụ mới</h3>
-                      <button 
-                        onClick={handleAiSuggest}
-                        disabled={isAiLoading || !newTask.title.trim()}
-                        className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-40 shadow-lg shadow-blue-500/20"
-                      >
-                        {isAiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                        AI GỢI Ý
-                      </button>
+                      {(isCore || isSuperAdmin) && (
+                        <button 
+                          onClick={handleAiSuggest}
+                          disabled={isAiLoading || !newTask.title.trim()}
+                          className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-40 shadow-lg shadow-blue-500/20"
+                        >
+                          {isAiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                          AI GỢI Ý
+                        </button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -298,8 +395,17 @@ export default function Tasks() {
                   </div>
                   <div className="space-y-2">
                     <AnimatePresence mode="popLayout">
-                      {overdue.map((t, i) => (
-                        <TaskRow key={t.id} index={i} task={t} onToggle={ctxToggleTask} onDelete={ctxDeleteTask}/>
+                      {visibleOverdue.map((t, i) => (
+                        <TaskRow
+                          key={t.id}
+                          index={i}
+                          task={t}
+                          assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                          canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                          onEdit={openEditTask}
+                          onToggle={ctxToggleTask}
+                          onDelete={ctxDeleteTask}
+                        />
                       ))}
                     </AnimatePresence>
                   </div>
@@ -315,8 +421,17 @@ export default function Tasks() {
                 <AnimatePresence mode="popLayout">
                   {upcoming.length > 0 ? (
                     <motion.div layout className="space-y-2">
-                      {upcoming.map((t, i) => (
-                        <TaskRow key={t.id} index={i} task={t} onToggle={ctxToggleTask} onDelete={ctxDeleteTask}/>
+                      {visibleUpcoming.map((t, i) => (
+                        <TaskRow
+                          key={t.id}
+                          index={i}
+                          task={t}
+                          assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                          canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                          onEdit={openEditTask}
+                          onToggle={ctxToggleTask}
+                          onDelete={ctxDeleteTask}
+                        />
                       ))}
                     </motion.div>
                   ) : (
@@ -341,12 +456,33 @@ export default function Tasks() {
                   </div>
                   <div className="space-y-2">
                     <AnimatePresence mode="popLayout">
-                      {completedTasks.map((t, i) => (
-                        <TaskRow key={t.id} index={i} task={t} onToggle={ctxToggleTask} onDelete={ctxDeleteTask}/>
+                      {visibleCompleted.map((t, i) => (
+                        <TaskRow
+                          key={t.id}
+                          index={i}
+                          task={t}
+                          assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                          canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                          onEdit={openEditTask}
+                          onToggle={ctxToggleTask}
+                          onDelete={ctxDeleteTask}
+                        />
                       ))}
                     </AnimatePresence>
                   </div>
                 </motion.div>
+              )}
+
+              {hasMoreTasks && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPagination({ key: taskPageKey, count: visibleLimit + 25 })}
+                    className="px-4 py-2 bg-[#1a1a1a] hover:bg-[#242424] border border-gray-800 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                  >
+                    Xem thêm task
+                  </button>
+                </div>
               )}
 
               {/* Tiến độ môn học (tính từ checklist) */}
@@ -537,36 +673,112 @@ export default function Tasks() {
         </AnimatePresence>
       </div>
 
-      {/* Modal thêm tài liệu */}
-      <AnimatePresence>
-        {uploadSub && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-            onClick={()=>setUploadSub(null)}
-          >
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-sm shadow-2xl"
-              onClick={e=>e.stopPropagation()}
+      {/* Modal chỉnh sửa task via GlassDialog Top Layer (UI-02 & UI-10) */}
+      <GlassDialog
+        open={Boolean(editingTask)}
+        onClose={() => setEditingTask(null)}
+        title="Chỉnh sửa Task"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setEditingTask(null)}
+              className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]"
             >
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-                <h3 className="font-bold text-white text-sm">Thêm tài liệu · {uploadSub.code}</h3>
-                <button onClick={()=>setUploadSub(null)}><X className="w-5 h-5 text-gray-500 hover:text-white"/></button>
-              </div>
-              <AddDocForm
-                subjectCode={uploadSub.code}
-                onSubmit={async f => { const saved = await ctxAddDoc(uploadSub.id, f); if (saved) setUploadSub(null); return saved; }}
-                onClose={()=>setUploadSub(null)}
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={!editForm.code || !editForm.title.trim() || !editForm.date || isSavingEdit}
+              onClick={handleSaveEditTask}
+              className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold text-sm rounded-xl"
+            >
+              {isSavingEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-1">CÔNG VIỆC *</label>
+            <input
+              className="input-dark w-full"
+              value={editForm.title}
+              onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">MÔN HỌC *</label>
+              <select
+                className="input-dark w-full"
+                value={editForm.code}
+                onChange={e => setEditForm(f => ({ ...f, code: e.target.value }))}
+              >
+                <option value="">-- Chọn --</option>
+                {subjectDatabase.map(s => (
+                  <option key={s.id} value={s.id}>{s.code} – {s.name.slice(0, 25)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">HẠN NỘP *</label>
+              <input
+                type="date"
+                className="input-dark w-full"
+                value={editForm.date}
+                onChange={e => setEditForm(f => ({ ...f, date: e.target.value }))}
               />
-            </motion.div>
-          </motion.div>
+            </div>
+          </div>
+          {(isCore || isSuperAdmin) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-gray-500 font-bold block mb-1">NGƯỜI THỰC HIỆN</label>
+                <select
+                  className="input-dark w-full"
+                  value={editForm.assigneeId}
+                  onChange={e => setEditForm(f => ({ ...f, assigneeId: e.target.value }))}
+                >
+                  {activeMembers.map(m => (
+                    <option key={m.id} value={m.id}>{m.fullName} ({m.role})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
+                <select
+                  className="input-dark w-full"
+                  value={editForm.type}
+                  onChange={e => setEditForm(f => ({ ...f, type: e.target.value }))}
+                >
+                  <option>Bắt buộc</option>
+                  <option>Tự nguyện</option>
+                  <option>Sự kiện</option>
+                  <option>Quan trọng</option>
+                </select>
+              </div>
+            </div>
+          )}
+        </div>
+      </GlassDialog>
+
+      {/* Modal thêm tài liệu via GlassDialog Top Layer (UI-02 & UI-10) */}
+      <GlassDialog
+        open={Boolean(uploadSub)}
+        onClose={() => setUploadSub(null)}
+        title={`Thêm tài liệu · ${uploadSub?.code || ''}`}
+        maxWidthClass="max-w-sm"
+      >
+        {uploadSub && (
+          <AddDocForm
+            subjectCode={uploadSub.code}
+            onSubmit={async f => { const saved = await ctxAddDoc(uploadSub.id, f); if (saved) setUploadSub(null); return saved; }}
+            onClose={() => setUploadSub(null)}
+          />
         )}
-      </AnimatePresence>
+      </GlassDialog>
     </div>
   );
 }
@@ -582,16 +794,19 @@ function AddDocForm({ onSubmit, onClose, subjectCode = 'Tasks' }) {
   const handleAdd = async () => {
     let finalUrl = form.url.trim();
     if (selectedFile) {
+      const check = validateUploadFile(selectedFile);
+      if (!check.ok) return toast(check.error, 'error');
       setIsUploading(true);
       try {
         const token = await requireGoogleAuth();
         if (!token) return setIsUploading(false);
+        const driveOpts = { makePublic: !form.private };
         try {
-          finalUrl = await uploadToDrive(token, selectedFile, `2X18_${subjectCode}`, message => toast(message, 'error'));
+          finalUrl = await uploadToDrive(token, selectedFile, `2X18_${subjectCode}`, message => toast(message, 'info'), driveOpts);
         } catch (uploadErr) {
           if (uploadErr.message === 'EXPIRED_TOKEN') {
             const newToken = await requireGoogleAuth(true);
-            if (newToken) finalUrl = await uploadToDrive(newToken, selectedFile, `2X18_${subjectCode}`, message => toast(message, 'error'));
+            if (newToken) finalUrl = await uploadToDrive(newToken, selectedFile, `2X18_${subjectCode}`, message => toast(message, 'info'), driveOpts);
             else throw new Error('Phiên Google hết hạn. Vui lòng đăng nhập lại.');
           } else {
             throw uploadErr;
@@ -624,18 +839,25 @@ function AddDocForm({ onSubmit, onClose, subjectCode = 'Tasks' }) {
             Tài liệu đính kèm *
           </label>
           <div className="relative">
-            <input type="file" onChange={e => {
+            <input type="file" accept={UPLOAD_ACCEPT_ATTR} onChange={e => {
               const file = e.target.files[0];
+              if (!file) { setSelectedFile(null); return; }
+              const check = validateUploadFile(file);
+              if (!check.ok) {
+                e.target.value = '';
+                setSelectedFile(null);
+                return toast(check.error, 'error');
+              }
               setSelectedFile(file);
               setForm(f=>({...f,url:''}));
-              if (file && !form.name.trim()) {
+              if (!form.name.trim()) {
                 const nameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
                 setForm(f=>({...f,name:nameWithoutExt}));
               }
             }}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" disabled={isUploading}/>
             <div className={`w-full h-11 px-4 flex items-center border rounded-xl text-sm transition-all ${selectedFile ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' : 'bg-[#121212] border-gray-700 text-gray-500'}`}>
-              <span className="truncate">{selectedFile ? selectedFile.name : 'Chọn file từ máy tính...'}</span>
+              <span className="truncate">{selectedFile ? selectedFile.name : 'Chọn file (≤ 25 MB)...'}</span>
             </div>
           </div>
 
@@ -657,8 +879,13 @@ function AddDocForm({ onSubmit, onClose, subjectCode = 'Tasks' }) {
         <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-400">
           <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={form.private}
             onChange={e=>setForm(f=>({...f,private:e.target.checked}))}/>
-          Chỉ thành viên nhóm phụ trách xem được
+          Tài liệu nội bộ (chỉ SME/Core thấy trong app)
         </label>
+        <p className="text-[11px] text-gray-500 leading-relaxed">
+          {form.private
+            ? 'Lưu ở nhánh nội bộ và KHÔNG bật chia sẻ công khai trên Google Drive — hãy cấp quyền theo email trong Drive nếu cần.'
+            : 'File tải lên Google Drive sẽ được bật chia sẻ nhanh bằng đường link (ai có link đều xem được).'}
+        </p>
       </div>
       <div className="flex gap-3 px-5 py-4 border-t border-gray-800">
         <button onClick={onClose} className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400 hover:bg-[#252525]">Hủy</button>
@@ -671,8 +898,8 @@ function AddDocForm({ onSubmit, onClose, subjectCode = 'Tasks' }) {
   );
 }
 
-// ── TaskRow ────────────────────────────────────────────────────────────────
-function TaskRow({ task, onToggle, onDelete, index = 0 }) {
+// ── TaskRow (UI-11 & UI-12: flex-col sm:flex-row + line-clamp-2 + >=32px icons) ──
+function TaskRow({ task, assigneeName = '', canEdit = false, onEdit, onToggle, onDelete, index = 0 }) {
   const days   = daysDiffLocal(task.deadline);
   const isDone = Boolean(task.done);
   const isLate = !isDone && days < 0;
@@ -684,30 +911,38 @@ function TaskRow({ task, onToggle, onDelete, index = 0 }) {
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ delay: index * 0.03 }}
-      className={`flex items-center gap-3 p-4 rounded-xl border hover:bg-[#1e1e1e] transition-colors group ${
+      className={`flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-xl border hover:bg-[#1e1e1e] transition-colors group ${
         isDone ? 'border-green-500/20 bg-green-500/5 opacity-75' : isLate ? 'border-red-500/20 bg-red-500/5' : 'border-gray-800/60 bg-[#1a1a1a]'
       }`}
     >
-      <button
-        type="button"
-        onClick={() => onToggle?.(task.id)}
-        className="p-2 rounded-xl shrink-0 hover:bg-white/5 transition-colors"
-        aria-label={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
-        title={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành (+500 XP)'}
-      >
-        {isDone ? (
-          <CheckCircle2 className="w-5 h-5 text-green-400" />
-        ) : (
-          <Circle className={`w-5 h-5 ${isLate ? 'text-red-400' : 'text-blue-400'}`} />
-        )}
-      </button>
-      <div className="flex-1 min-w-0">
-        <div className={`font-medium text-sm truncate ${isDone ? 'line-through text-gray-500' : 'text-gray-200'}`}>{task.task}</div>
-        <div className="text-xs text-gray-500 mt-0.5">
-          <span className="font-bold text-blue-400">{task.code || task.subjectId}</span> · Hạn: {task.deadline}
+      <div className="flex items-start gap-3 flex-1 min-w-0">
+        <button
+          type="button"
+          onClick={() => onToggle?.(task.id)}
+          className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl shrink-0 hover:bg-white/5 transition-colors flex items-center justify-center"
+          aria-label={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
+          title={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành (+500 XP)'}
+        >
+          {isDone ? (
+            <CheckCircle2 className="w-5 h-5 text-green-400" />
+          ) : (
+            <Circle className={`w-5 h-5 ${isLate ? 'text-red-400' : 'text-blue-400'}`} />
+          )}
+        </button>
+        <div className="flex-1 min-w-0">
+          <div className={`font-medium text-sm line-clamp-2 break-words leading-snug ${isDone ? 'line-through text-gray-500' : 'text-gray-200'}`}>{task.task}</div>
+          <div className="text-xs text-gray-500 mt-1 flex items-center gap-1.5 flex-wrap">
+            <span className="font-bold text-blue-400">{task.code || task.subjectId}</span>
+            <span>· Hạn: {task.deadline}</span>
+            {assigneeName && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-semibold">
+                <UserIcon className="w-2.5 h-2.5 text-blue-400" /> {assigneeName}
+              </span>
+            )}
+          </div>
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-11 sm:pl-0">
         {isDone ? (
           <span className="badge badge-green">Hoàn thành</span>
         ) : (
@@ -715,11 +950,28 @@ function TaskRow({ task, onToggle, onDelete, index = 0 }) {
             {isLate?`Trễ ${Math.abs(days)} ngày`:days===0?'Hôm nay':`Còn ${days}d`}
           </span>
         )}
-        <button onClick={() => { if (window.confirm('Chuyển task này vào thùng rác?')) onDelete(task.id); }}
-          className="md:opacity-0 md:group-hover:opacity-100 p-1.5 text-gray-600 hover:text-red-400 transition-all"
-          title="Chuyển vào thùng rác">
-          <Trash2 className="w-4 h-4"/>
-        </button>
+        <div className="flex items-center gap-1">
+          {canEdit && onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(task)}
+              className="md:opacity-0 md:group-hover:opacity-100 min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 transition-all"
+              title="Chỉnh sửa task"
+              aria-label="Chỉnh sửa task"
+            >
+              <Pencil className="w-4 h-4"/>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { if (window.confirm('Chuyển task này vào thùng rác?')) onDelete(task.id); }}
+            className="md:opacity-0 md:group-hover:opacity-100 min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all"
+            title="Chuyển vào thùng rác"
+            aria-label="Xóa task"
+          >
+            <Trash2 className="w-4 h-4"/>
+          </button>
+        </div>
       </div>
     </motion.div>
   );

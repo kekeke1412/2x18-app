@@ -1,4 +1,3 @@
-// @ts-nocheck
 // src/pages/Vocab.jsx
 import React, { useState } from 'react';
 import { 
@@ -10,7 +9,9 @@ import { useApp } from '../context/AppContext';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from '../components/UserAvatar';
+import GlassDialog from '../components/ui/GlassDialog';
 import { useVocab, useMembers, useUserVocab, useQuizHistory } from '../hooks/useDomainQueries';
+import { computeUserVocabLevels, countSetMastered } from '../utils/vocabProgress';
 
 // Safe array coerce
 const toArr = v => {
@@ -30,6 +31,9 @@ export default function Vocab() {
   const [activeTab, setActiveTab] = useState('sets'); // 'sets' | 'stats'
   const [showAddModal, setShowAddModal] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const pageKey = `${activeTab}|${searchTerm}`;
+  const [pagination, setPagination] = useState({ key: pageKey, count: 25 });
+  const visibleCount = pagination.key === pageKey ? pagination.count : 25;
   const [newSet, setNewSet] = useState({ title: '', description: '', terms: [] });
   const [exampleSource, setExampleSource] = useState('');
 
@@ -56,25 +60,7 @@ export default function Vocab() {
   const allSets = toArr(vocab);
   const totalWords = allSets.reduce((sum, s) => sum + toArr(s.terms).length, 0);
   
-  const getLevels = (uid) => {
-    const data = userVocab[uid] || {};
-    const lvCounts = { 1:0, 2:0, 3:0, 4:0, 5:0, 6:0 };
-    Object.values(data).forEach(setProg => {
-      if (!setProg) return;
-      // Handle both old array and new object structures
-      if (Array.isArray(setProg)) {
-        setProg.forEach(lv => {
-          if (lv === 6) lvCounts[6]++;
-          else if (lvCounts[lv] !== undefined) lvCounts[lv]++;
-        });
-      } else {
-        Object.values(setProg).forEach(lv => {
-          if (lvCounts[lv] !== undefined) lvCounts[lv]++;
-        });
-      }
-    });
-    return lvCounts;
-  };
+  const getLevels = (uid) => computeUserVocabLevels(userVocab[uid], vocab);
 
   const getMemberQuizStats = (uid) => {
     const history = quizHistory[uid] || [];
@@ -155,7 +141,7 @@ export default function Vocab() {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
         
         {/* ── STATS TAB ─────────────────────────────────────────────────── */}
         {activeTab === 'stats' && (
@@ -292,105 +278,108 @@ export default function Vocab() {
                 <p className="text-sm text-gray-600 mt-1">Hãy tạo học phần đầu tiên để bắt đầu học tập!</p>
               </div>
             ) : (
-              <motion.div 
-                variants={{
-                  show: { transition: { staggerChildren: 0.05 } }
-                }}
-                initial="hidden"
-                animate="show"
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-              >
-                {sets.map(s => (
-                  <VocabSetCard 
-                    key={s.id} 
-                    set={s} 
-                    isOwner={s.authorId === currentUser?.id || isSuperAdmin || isCore}
-                    progress={userVocab[currentUser?.id]?.[s.id] || {}}
-                    onDelete={() => {
-                      if (window.confirm(`Bạn có chắc chắn muốn chuyển học phần "${s.title}" vào thùng rác?`)) {
-                        deleteVocabSet(s.id);
-                      }
-                    }}
-                  />
-                ))}
-              </motion.div>
+              <>
+                <motion.div 
+                  variants={{
+                    show: { transition: { staggerChildren: 0.05 } }
+                  }}
+                  initial="hidden"
+                  animate="show"
+                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+                >
+                  {sets.slice(0, visibleCount).map(s => (
+                    <VocabSetCard 
+                      key={s.id} 
+                      set={s} 
+                      isOwner={s.authorId === currentUser?.id || isSuperAdmin || isCore}
+                      progress={userVocab[currentUser?.id]?.[s.id] || {}}
+                      onDelete={() => {
+                        if (window.confirm(`Bạn có chắc chắn muốn chuyển học phần "${s.title}" vào thùng rác?`)) {
+                          deleteVocabSet(s.id);
+                        }
+                      }}
+                    />
+                  ))}
+                </motion.div>
+                {sets.length > visibleCount && (
+                  <div className="flex justify-center pt-6">
+                    <button
+                      type="button"
+                      onClick={() => setPagination({ key: pageKey, count: visibleCount + 25 })}
+                      className="px-4 py-2 bg-[#1a1a1a] hover:bg-[#252525] border border-gray-800 rounded-xl text-xs font-bold text-indigo-400 transition-colors"
+                    >
+                      Xem thêm ({sets.length - visibleCount} học phần)
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </motion.div>
         )}
       </div>
 
-      {/* Add Modal */}
-      <AnimatePresence>
-        {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setShowAddModal(false)}>
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="w-full max-w-md bg-[#1a1a1a] border border-gray-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden" 
-              onClick={e => e.stopPropagation()}
+      {/* Add Modal via GlassDialog Top Layer (UI-02 & UI-10) */}
+      <GlassDialog
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title="Tạo học phần mới"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setShowAddModal(false)} className="flex-1 py-2.5 text-sm font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-default)] rounded-xl transition-colors">HỦY</button>
+            <button
+              type="button"
+              onClick={handleAddSet}
+              disabled={!newSet.title.trim()}
+              className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-black rounded-xl transition-all shadow-lg shadow-indigo-900/30"
             >
-              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
-                <h3 className="font-black text-white flex items-center gap-2">
-                  <PlusCircle className="w-5 h-5 text-indigo-400" /> TẠO HỌC PHẦN MỚI
-                </h3>
-                <button onClick={() => setShowAddModal(false)} className="text-gray-500 hover:text-white transition-colors">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <div className="p-6 space-y-4">
-                <div>
-                  <label className="text-xs font-black text-gray-500 uppercase tracking-widest block mb-1.5">Tiêu đề học phần</label>
-                  <input 
-                    type="text" 
-                    placeholder="VD: Từ vựng Tuần 1 - Giải tích 1"
-                    value={newSet.title}
-                    onChange={e => setNewSet({...newSet, title: e.target.value})}
-                    className="w-full bg-[#121212] border border-gray-800 rounded-xl py-3 px-4 text-sm focus:border-indigo-500 outline-none transition-all"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-black text-gray-500 uppercase tracking-widest block mb-1.5">Mô tả (Tùy chọn)</label>
-                  <textarea 
-                    placeholder="Ghi chú về học phần này..."
-                    value={newSet.description}
-                    onChange={e => setNewSet({...newSet, description: e.target.value})}
-                    className="w-full bg-[#121212] border border-gray-800 rounded-xl py-3 px-4 text-sm focus:border-indigo-500 outline-none transition-all min-h-[100px] resize-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-black text-gray-500 uppercase tracking-widest block mb-1.5">Nguồn ví dụ AI (Tên sách/Tác giả)</label>
-                  <input 
-                    type="text" 
-                    placeholder="VD: Art of Electronics, IELTS Cambridge..."
-                    value={exampleSource}
-                    onChange={e => setExampleSource(e.target.value)}
-                    className="w-full bg-[#121212] border border-gray-800 rounded-xl py-3 px-4 text-sm focus:border-indigo-500 outline-none transition-all"
-                  />
-                </div>
-              </div>
-              <div className="p-6 border-t border-gray-800 flex gap-3">
-                <button onClick={() => setShowAddModal(false)} className="flex-1 py-3 text-sm font-bold text-gray-400 hover:text-white transition-colors">HỦY</button>
-                <button 
-                  onClick={handleAddSet}
-                  disabled={!newSet.title.trim()}
-                  className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-black rounded-xl transition-all shadow-lg shadow-indigo-900/30"
-                >
-                  TẠO NGAY
-                </button>
-              </div>
-            </motion.div>
+              TẠO NGAY
+            </button>
           </div>
-        )}
-      </AnimatePresence>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-black text-gray-500 uppercase tracking-widest block mb-1.5">Tiêu đề học phần</label>
+            <input 
+              type="text" 
+              placeholder="VD: Từ vựng Tuần 1 - Giải tích 1"
+              value={newSet.title}
+              onChange={e => setNewSet({...newSet, title: e.target.value})}
+              autoFocus
+              className="input-dark"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-black text-gray-500 uppercase tracking-widest block mb-1.5">Mô tả (Tùy chọn)</label>
+            <textarea 
+              placeholder="Ghi chú về học phần này..."
+              value={newSet.description}
+              onChange={e => setNewSet({...newSet, description: e.target.value})}
+              className="input-dark min-h-[100px] resize-none"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-black text-gray-500 uppercase tracking-widest block mb-1.5">Nguồn ví dụ AI (Tên sách/Tác giả)</label>
+            <input 
+              type="text" 
+              placeholder="VD: Art of Electronics, IELTS Cambridge..."
+              value={exampleSource}
+              onChange={e => setExampleSource(e.target.value)}
+              className="input-dark"
+            />
+          </div>
+        </div>
+      </GlassDialog>
     </motion.div>
   );
 }
 
 function VocabSetCard({ set, onDelete, isOwner, progress = {} }) {
   const { getMemberById } = useApp();
-  const termCount = toArr(set.terms).length;
-  const masteredCount = Object.values(progress).filter(lv => Number(lv) === 6).length;
+  const terms = toArr(set.terms);
+  const termCount = terms.length;
+  const masteredCount = countSetMastered(terms, progress);
   const pct = termCount > 0 ? Math.round((masteredCount / termCount) * 100) : 0;
   const author = getMemberById(set.authorId) || (set.authorName ? { fullName: set.authorName } : undefined);
 

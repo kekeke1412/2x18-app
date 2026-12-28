@@ -1,14 +1,12 @@
-// @ts-nocheck
-// src/services/googleApi.js
+// src/services/googleApi.ts
 import { checkGoogleResponse } from './googleErrors.js';
+import { validateUploadFile } from '../utils/fileValidation';
 
 /**
  * Tạo sự kiện trên Google Calendar, có tùy chọn sinh link Google Meet.
  */
-export async function createCalendarEvent(token, { title, description, date, startTime, endTime, createMeetLink, reminderMinutes }) {
-  // Định dạng ISO 8601 string
+export async function createCalendarEvent(token, { title, description, date, startTime, endTime, createMeetLink, reminderMinutes = 0 }: any) {
   const startDateTime = new Date(`${date}T${startTime}:00+07:00`).toISOString();
-  // Nếu không có endTime, mặc định cộng 1 tiếng
   let endDateTime = '';
   if (endTime) {
     endDateTime = new Date(`${date}T${endTime}:00+07:00`).toISOString();
@@ -20,21 +18,20 @@ export async function createCalendarEvent(token, { title, description, date, sta
 
   if (new Date(endDateTime) <= new Date(startDateTime)) throw new Error('Giờ kết thúc phải sau giờ bắt đầu.');
 
-  const event = {
+  const event: Record<string, any> = {
     summary: title,
     description: description || '',
     start: { dateTime: startDateTime, timeZone: 'Asia/Ho_Chi_Minh' },
     end: { dateTime: endDateTime, timeZone: 'Asia/Ho_Chi_Minh' },
-    // Gửi reminder lên Google Calendar nếu có chọn
     reminders: reminderMinutes
       ? {
           useDefault: false,
           overrides: [
-            { method: 'popup',  minutes: reminderMinutes }, // Thông báo popup trên GG Cal
-            { method: 'email',  minutes: reminderMinutes }, // Email nhắc nhở
+            { method: 'popup', minutes: reminderMinutes },
+            { method: 'email', minutes: reminderMinutes },
           ],
         }
-      : { useDefault: true }, // Dùng cài đặt mặc định của GG Calendar
+      : { useDefault: true },
   };
 
   if (createMeetLink) {
@@ -60,31 +57,41 @@ export async function createCalendarEvent(token, { title, description, date, sta
   const data = await response.json();
   return {
     eventId: data.id,
-    htmlLink: data.htmlLink, // Link xem sự kiện trên Calendar
-    meetLink: data.hangoutLink || null, // Link Google Meet
+    htmlLink: data.htmlLink,
+    meetLink: data.hangoutLink || null,
   };
 }
 
-
 /**
- * Upload file lên Google Drive, tự động gom vào thư mục "2X18_Reports"
+ * Upload file lên Google Drive, tự động gom vào thư mục `folderName`.
+ * - Kiểm tra định dạng whitelist và giới hạn dung lượng ≤ 25 MB trước khi đọc tệp (SEC-08).
+ * - Khi `options.makePublic === true` (mặc định cho tài liệu công khai): bật quyền xem qua link (`type: 'anyone'`).
+ * - Khi `options.makePublic === false` (tài liệu nội bộ): KHÔNG mở quyền công khai trên Drive; người tải tự chia sẻ theo email trong Drive (Mục 0.6).
  */
-export async function uploadToDrive(token, file, folderName = '2X18_Reports', onWarning = console.warn) {
-  // 1. Tìm xem thư mục đã tồn tại chưa
-  const folderId = await getOrCreateFolder(token, folderName);
+export async function uploadToDrive(
+  token,
+  file,
+  folderName = '2X18_Reports',
+  onWarning = console.warn,
+  options: { makePublic?: boolean } = {}
+) {
+  const { makePublic = true } = options;
 
-  // 2. Upload file
-  // Drive API v3 yêu cầu multipart/related upload để gửi metadata và nội dung
-  const metadata = {
-    name: file.name,
-  };
-  if (folderId) {
-    metadata.parents = [folderId];
+  const validation = validateUploadFile(file);
+  if (!validation.ok) {
+    throw new Error(validation.error || 'Tệp tải lên không hợp lệ.');
   }
 
+  // 1. Tìm hoặc tạo thư mục trên Drive
+  const folderId = await getOrCreateFolder(token, folderName);
+
+  // 2. Upload file (multipart/related)
+  const metadata: Record<string, any> = { name: file.name };
+  if (folderId) metadata.parents = [folderId];
+
   const boundary = '-------314159265358979323846';
-  const delimiter = "\r\n--" + boundary + "\r\n";
-  const close_delim = "\r\n--" + boundary + "--";
+  const delimiter = '\r\n--' + boundary + '\r\n';
+  const closeDelim = '\r\n--' + boundary + '--';
 
   const multipartRequestBody = new Blob([
     delimiter,
@@ -93,15 +100,13 @@ export async function uploadToDrive(token, file, folderName = '2X18_Reports', on
     delimiter,
     'Content-Type: ' + (file.type || 'application/octet-stream') + '\r\n\r\n',
     file,
-    close_delim
+    closeDelim,
   ], { type: 'multipart/related; boundary=' + boundary });
 
   const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
-    body: multipartRequestBody
+    headers: { 'Authorization': `Bearer ${token}` },
+    body: multipartRequestBody,
   });
 
   await checkGoogleResponse(response, 'Lỗi khi upload file lên Drive');
@@ -109,26 +114,25 @@ export async function uploadToDrive(token, file, folderName = '2X18_Reports', on
   const data = await response.json();
   const fileId = data.id;
 
-  // 3. Mở quyền xem cho bất kỳ ai có link (anyone with link can view)
-  try {
-    const sharing = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        role: 'reader',
-        type: 'anyone'
-      })
-    });
-    await checkGoogleResponse(sharing, 'Chưa cấp được quyền chia sẻ tài liệu.');
-  } catch (err) {
-    onWarning('File đã tải lên; chưa mở được quyền xem cho nhóm. Hãy cấp quyền chia sẻ trong Google Drive.');
-    // Vẫn tiếp tục vì file đã upload xong, chỉ là quyền có thể chưa mở
+  // 3. Chia sẻ quyền trên Drive theo đúng chế độ tài liệu
+  if (makePublic) {
+    try {
+      const sharing = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+      });
+      await checkGoogleResponse(sharing, 'Chưa cấp được quyền chia sẻ tài liệu.');
+    } catch {
+      onWarning('File đã tải lên; chưa mở được quyền xem qua link. Hãy kiểm tra quyền chia sẻ trong Google Drive.');
+    }
+  } else {
+    onWarning('Tài liệu nội bộ đã tải lên Drive ở chế độ RIÊNG TƯ (không bật chia sẻ công khai). Hãy cấp quyền trực tiếp theo email thành viên trong Google Drive.');
   }
 
-  // WebViewLink là link có thể mở trực tiếp để xem file
   return data.webViewLink || `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
 }
 
@@ -143,8 +147,9 @@ async function getOrCreateFolder(token, folderName) {
   const searchData = await searchRes.json();
   if (searchData.files?.length) return searchData.files[0].id;
   const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: folderName, mimeType: 'application/vnd.google-apps.folder' })
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: folderName, mimeType: 'application/vnd.google-apps.folder' }),
   });
   await checkGoogleResponse(createRes, 'Không tạo được thư mục Drive.');
   return (await createRes.json()).id;

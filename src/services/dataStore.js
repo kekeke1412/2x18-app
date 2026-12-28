@@ -12,6 +12,34 @@ export function safeKey(value) {
   return key;
 }
 
+/**
+ * Key-order-independent structural equality (LOG-17).
+ * Prevents false concurrent-edit rejections when Firebase RTDB returns object keys
+ * in a different order than the client snapshot.
+ */
+export function canonicalDeepEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null) return a === b;
+  if (typeof a !== typeof b) return false;
+  if (typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!canonicalDeepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a).filter(k => a[k] !== undefined);
+  const keysB = Object.keys(b).filter(k => b[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!canonicalDeepEqual(a[key], b[key])) return false;
+  }
+  return true;
+}
+
 export function personalNotifications(items, userId) {
   return toArray(items).map(item => ({
     ...item,
@@ -53,11 +81,22 @@ export function createDataStore(adapter) {
     // Confirm the backup before removing the original. A conditional transaction
     // prevents deleting a record another client edited after the read.
     await add('2x18_trash', {
-        id: trashId, type, data, meta: meta || {}, sourcePath: path,
-        deletedAt: new Date().toISOString(), deletedBy: actor.id,
-        deletedByName: actor.fullName || 'Thành viên',
+      id: trashId, type, data, meta: meta || {}, sourcePath: path,
+      deletedAt: new Date().toISOString(), deletedBy: actor.id,
+      deletedByName: actor.fullName || 'Thành viên',
     });
-    const removed = await adapter.transaction(path, current => JSON.stringify(current) === JSON.stringify(data) ? null : undefined);
+    let removed = false;
+    try {
+      removed = await adapter.transaction(path, current => canonicalDeepEqual(current, data) ? null : undefined);
+    } catch (error) {
+      // Clean up orphaned trash backup if the delete transaction threw an error (e.g. PERMISSION_DENIED)
+      try {
+        await adapter.update({ [`2x18_trash/${safeKey(trashId)}`]: null });
+      } catch {
+        /* Best-effort cleanup */
+      }
+      throw error;
+    }
     if (!removed) throw new Error('Mục đã thay đổi trong lúc xóa. Giữ nguyên dữ liệu mới và bản sao trong thùng rác.');
   };
 
@@ -69,6 +108,7 @@ export function createDataStore(adapter) {
       roadmapYear: '2x18_roadmap',
     };
     if (item.type === 'doc') return `2x18_docs/${sid()}`;
+    if (item.type === 'privateDoc') return `2x18_docs_private/${sid()}`;
     if (item.type === 'subjectTask') return `2x18_subject_tasks/${sid()}`;
     if (item.type === 'roadmapEvent') {
       const year = await locate('2x18_roadmap', item.meta?.year, 'year');

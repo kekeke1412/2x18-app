@@ -49,7 +49,7 @@ import {
 } from '../hooks/useDomainQueries';
 import { isImeComposing, localDateStr, safeExternalUrl } from '../utils/stringUtils';
 import {
-  safeSetHTML,
+  safeSetMathHTML,
   renderLatexString,
   performAccessibleCopy,
 } from '../utils/sanitizeHtml';
@@ -75,13 +75,13 @@ export interface ChatSession {
   messages: ChatMessage[];
 }
 
-// ── Safe KaTeX Math Component (Sanitized via safeSetHTML) ──────────────────
+// ── Safe KaTeX Math Component (Sanitized via safeSetMathHTML) ──────────────
 function SafeMathSpan({ latex, displayMode = false }: { latex: string; displayMode?: boolean }) {
   const containerRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     const html = renderLatexString(latex, displayMode);
-    void safeSetHTML(containerRef.current, html);
+    void safeSetMathHTML(containerRef.current, html);
   }, [latex, displayMode]);
 
   return (
@@ -558,6 +558,7 @@ export default function AIChatbot() {
     myGradesEnriched,
     grades: allGrades,
     activeMembers,
+    ensureAllGradesLoaded,
   } = useApp();
 
   const isCoreUser = Boolean(
@@ -686,6 +687,28 @@ export default function AIChatbot() {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeSession.messages.length, isStreaming]);
+
+  useEffect(() => {
+    if (isOpen && isCoreUser) {
+      ensureAllGradesLoaded?.();
+    }
+  }, [isOpen, isCoreUser, ensureAllGradesLoaded]);
+
+  // UI-04: Close chat window on Escape key (unless editing inline rename)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !renamingSessionId) {
+        if (showHistoryDrawer) {
+          setShowHistoryDrawer(false);
+        } else {
+          setIsOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, showHistoryDrawer, renamingSessionId]);
 
   useEffect(() => {
     if (isOpen && !isMinimized) {
@@ -1113,9 +1136,9 @@ export default function AIChatbot() {
         onClick={() => setIsOpen(true)}
         aria-label={`Mở trợ lý AI ${assistantName}`}
         title={`Mở ${assistantName}`}
-        className="fixed bottom-20 lg:bottom-7 right-4 sm:right-6 z-40 w-13 h-13 sm:w-14 sm:h-14 rounded-[22px] bg-[#4285F4] hover:bg-[#3367D6] text-white shadow-xl shadow-[#4285F4]/35 flex items-center justify-center transition-all spring-press group"
+        className="fixed bottom-24 lg:bottom-6 right-3 sm:right-5 z-30 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#1A73E8] hover:bg-[#1557B0] text-white shadow-xl shadow-[#1A73E8]/35 flex items-center justify-center transition-all spring-press group"
       >
-        <Sparkles className="w-6 h-6 group-hover:rotate-12 transition-transform" />
+        <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 group-hover:rotate-12 transition-transform" />
         <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--bg-canvas)] bg-[#34A853]" />
       </button>
     );
@@ -1126,26 +1149,26 @@ export default function AIChatbot() {
       aria-label={`Khung trò chuyện ${assistantName}`}
       className={`fixed z-50 glass-strong flex flex-col transition-all duration-300 overflow-hidden ${
         isMinimized
-          ? 'bottom-20 lg:bottom-6 right-4 sm:right-6 h-15 w-[310px]'
+          ? 'bottom-24 lg:bottom-6 right-3 sm:right-6 h-15 w-[min(310px,calc(100vw-24px))]'
           : isExpanded
             ? 'inset-2 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[calc(100vw-48px)] sm:max-w-[740px] sm:h-[720px] sm:max-h-[88dvh]'
-            : 'bottom-20 lg:bottom-6 right-3 sm:right-6 w-[calc(100vw-24px)] max-w-[420px] h-[590px] max-h-[80dvh]'
+            : 'inset-2 bottom-20 max-h-[calc(100dvh-5.5rem)] lg:inset-auto lg:bottom-6 lg:right-6 lg:w-[420px] lg:h-[600px] lg:max-h-[82dvh] max-[500px]:inset-0 max-[500px]:max-h-dvh max-[500px]:rounded-none'
       }`}
     >
-      {/* ── Top Glass Header ── */}
-      <div className="px-4 py-3 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0 bg-[var(--glass-nav-bg)]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-2xl bg-[#4285F4] flex items-center justify-center shrink-0 shadow-sm text-white">
-            <Sparkles className="w-4.5 h-4.5" />
+      {/* ── Top Glass Header (UI-04: non-truncated title on 360px) ── */}
+      <div className="px-3 sm:px-4 py-2.5 border-b border-[var(--border-default)] flex items-center justify-between gap-1.5 shrink-0 bg-[var(--glass-nav-bg)]">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="w-8 h-8 rounded-xl bg-[#1A73E8] flex items-center justify-center shrink-0 shadow-sm text-white">
+            <Sparkles className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <div className="text-sm font-black text-[var(--text-primary)] flex items-center gap-1.5 truncate">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs sm:text-sm font-black text-[var(--text-primary)] flex items-center gap-1.5">
               <span className="truncate">{assistantName}</span>
-              <span className={`badge ${isCoreUser ? 'badge-yellow' : 'badge-blue'}`}>
+              <span className={`badge shrink-0 ${isCoreUser ? 'badge-yellow' : 'badge-blue'}`}>
                 {isCoreUser ? 'CORE' : 'AI'}
               </span>
             </div>
-            <div className="text-[10px] flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] truncate">
+            <div className="text-[10px] hidden sm:flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-[#34A853] shrink-0" />
               <span className="truncate">
                 {activeSession.title} · DeepSeek
@@ -1154,7 +1177,7 @@ export default function AIChatbot() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {!isMinimized && (
             <>
               <button
@@ -1215,11 +1238,11 @@ export default function AIChatbot() {
       </div>
 
       {!isMinimized && (
-        <>
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* ── Model Routing Bar ── */}
-          <div className="px-3.5 py-1.5 bg-[var(--bg-subtle)] border-b border-[var(--border-default)] flex items-center justify-between text-[11px] shrink-0">
+          <div className="px-3.5 py-1.5 bg-[var(--bg-subtle)] border-b border-[var(--border-default)] flex items-center justify-between gap-2 text-[11px] shrink-0 flex-wrap">
             <span className="text-[var(--text-secondary)] font-semibold flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5 text-[#4285F4]" /> Chế độ suy luận:
+              <Zap className="w-3.5 h-3.5 text-[var(--semantic-blue-text)]" /> Suy luận:
             </span>
             <div className="flex items-center gap-1 bg-[var(--bg-surface)] p-0.5 rounded-xl border border-[var(--border-default)]">
               {[
@@ -1233,7 +1256,7 @@ export default function AIChatbot() {
                   onClick={() => setSelectedModelMode(opt.id)}
                   className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
                     selectedModelMode === opt.id
-                      ? 'bg-[#4285F4] text-white shadow-xs'
+                      ? 'bg-[#1A73E8] text-white shadow-xs'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -1243,111 +1266,125 @@ export default function AIChatbot() {
             </div>
           </div>
 
-          {/* ── Conversation History Drawer ── */}
+          {/* ── Conversation History Slide-Over Overlay Drawer (UI-04 & UI-11) ── */}
           {showHistoryDrawer && (
-            <div className="p-3.5 bg-[var(--bg-subtle)] border-b border-[var(--border-default)] space-y-2.5 max-h-64 overflow-y-auto custom-scrollbar shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    aria-label="Tìm kiếm lịch sử trò chuyện"
-                    placeholder="Tìm cuộc trò chuyện..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] text-xs text-[var(--text-primary)] outline-none focus:border-[#4285F4]"
-                  />
+            <div className="absolute inset-0 z-20 flex bg-black/45 backdrop-blur-xs">
+              <div className="w-[min(320px,88%)] h-full bg-[var(--bg-surface)] border-r border-[var(--border-default)] p-3.5 flex flex-col gap-2.5 shadow-2xl">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[var(--text-primary)] uppercase tracking-wider">Lịch sử trò chuyện</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowHistoryDrawer(false)}
+                    aria-label="Đóng lịch sử"
+                    className="min-w-[32px] min-h-[32px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCreateNewSession}
-                  className="px-3 py-1.5 rounded-xl bg-[#4285F4] text-white text-xs font-bold flex items-center gap-1 shrink-0 spring-press"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Mới
-                </button>
-              </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      aria-label="Tìm kiếm lịch sử trò chuyện"
+                      placeholder="Tìm cuộc trò chuyện..."
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs text-[var(--text-primary)] outline-none focus:border-[#1A73E8]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCreateNewSession}
+                    className="px-3 py-1.5 rounded-xl bg-[#1A73E8] text-white text-xs font-bold flex items-center gap-1 shrink-0 spring-press"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Mới
+                  </button>
+                </div>
 
-              <div className="space-y-1.5">
-                {filteredSessions.map(sess => {
-                  const isCurrent = sess.id === activeSession.id;
-                  const isRenaming = renamingSessionId === sess.id;
-                  return (
-                    <div
-                      key={sess.id}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors ${
-                        isCurrent
-                          ? 'bg-[#4285F4]/15 border-[#4285F4]/40 text-[#4285F4] font-bold'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-primary)] hover:border-[#4285F4]/30'
-                      }`}
-                    >
-                      {isRenaming ? (
-                        <div className="flex items-center gap-1 flex-1">
-                          <input
-                            type="text"
-                            aria-label="Tên cuộc trò chuyện"
-                            value={renameDraft}
-                            onChange={e => setRenameDraft(e.target.value)}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') {
-                                if (isImeComposing(e)) return;
-                                handleRenameSession(sess.id);
-                              }
-                              if (e.key === 'Escape') setRenamingSessionId(null);
-                            }}
-                            className="flex-1 px-2 py-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[#4285F4] text-xs text-[var(--text-primary)] outline-none"
-                            autoFocus
-                          />
+                <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1.5">
+                  {filteredSessions.map(sess => {
+                    const isCurrent = sess.id === activeSession.id;
+                    const isRenaming = renamingSessionId === sess.id;
+                    return (
+                      <div
+                        key={sess.id}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors ${
+                          isCurrent
+                            ? 'bg-[#1A73E8]/15 border-[#1A73E8]/40 text-[var(--semantic-blue-text)] font-bold'
+                            : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-primary)] hover:border-[#1A73E8]/30'
+                        }`}
+                      >
+                        {isRenaming ? (
+                          <div className="flex items-center gap-1 flex-1">
+                            <input
+                              type="text"
+                              aria-label="Tên cuộc trò chuyện"
+                              value={renameDraft}
+                              onChange={e => setRenameDraft(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  if (isImeComposing(e)) return;
+                                  handleRenameSession(sess.id);
+                                }
+                                if (e.key === 'Escape') setRenamingSessionId(null);
+                              }}
+                              className="flex-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[#1A73E8] text-xs text-[var(--text-primary)] outline-none"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRenameSession(sess.id)}
+                              aria-label="Lưu tên"
+                              className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[var(--semantic-green-text)]"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => handleRenameSession(sess.id)}
-                            aria-label="Lưu tên"
-                            className="p-1 text-[#34A853]"
+                            onClick={() => {
+                              setActiveSessionId(sess.id);
+                              setShowHistoryDrawer(false);
+                            }}
+                            className="flex-1 text-left truncate py-1"
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            <div className="truncate">{sess.title}</div>
+                            <div className="text-[10px] text-[var(--text-secondary)] font-normal tabular-nums">
+                              {sess.messages.length} tin nhắn ·{' '}
+                              {new Date(sess.updatedAt).toLocaleDateString('vi-VN')}
+                            </div>
+                          </button>
+                        )}
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingSessionId(sess.id);
+                              setRenameDraft(sess.title);
+                            }}
+                            aria-label="Đổi tên cuộc trò chuyện"
+                            className="min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--semantic-blue-text)] hover:bg-[var(--bg-surface)]"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSession(sess.id)}
+                            aria-label="Xóa cuộc trò chuyện"
+                            className="min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--semantic-red-text)] hover:bg-[var(--bg-surface)]"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveSessionId(sess.id);
-                            setShowHistoryDrawer(false);
-                          }}
-                          className="flex-1 text-left truncate"
-                        >
-                          <div className="truncate">{sess.title}</div>
-                          <div className="text-[10px] text-[var(--text-muted)] font-normal tabular-nums">
-                            {sess.messages.length} tin nhắn ·{' '}
-                            {new Date(sess.updatedAt).toLocaleDateString('vi-VN')}
-                          </div>
-                        </button>
-                      )}
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRenamingSessionId(sess.id);
-                            setRenameDraft(sess.title);
-                          }}
-                          aria-label="Đổi tên cuộc trò chuyện"
-                          className="p-1 text-[var(--text-secondary)] hover:text-[#4285F4]"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSession(sess.id)}
-                          aria-label="Xóa cuộc trò chuyện"
-                          className="p-1 text-[var(--text-secondary)] hover:text-[#EA4335]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
+              <div className="flex-1" onClick={() => setShowHistoryDrawer(false)} />
             </div>
           )}
 
@@ -1429,11 +1466,11 @@ export default function AIChatbot() {
                       </div>
                     )}
 
-                    {/* Message Bubble */}
+                    {/* Message Bubble (UI-08: .chat-bubble-user protects white text in Light Mode) */}
                     <div
                       className={`max-w-[92%] px-4 py-3 rounded-[22px] text-sm leading-relaxed ${
                         isUser
-                          ? 'bg-[#4285F4] text-white rounded-tr-md font-medium shadow-sm'
+                          ? 'chat-bubble-user bg-[#1A73E8] text-white rounded-tr-md font-medium shadow-sm'
                           : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] rounded-tl-md border border-[var(--border-default)]'
                       }`}
                     >
@@ -1658,7 +1695,7 @@ export default function AIChatbot() {
                   disabled={!input.trim()}
                   aria-label="Gửi tin nhắn"
                   title="Gửi (Enter)"
-                  className="w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#3367D6] disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition-all spring-press shadow-sm"
+                  className="w-9 h-9 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition-all spring-press shadow-sm"
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -1672,7 +1709,7 @@ export default function AIChatbot() {
               </span>
             </div>
           </div>
-        </>
+        </div>
       )}
     </section>
   );

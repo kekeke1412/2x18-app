@@ -1,4 +1,3 @@
-// @ts-nocheck
 // src/pages/Trash.jsx
 import React, { useState } from 'react';
 import {
@@ -8,11 +7,13 @@ import {
 import { useApp } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrash } from '../hooks/useDomainQueries';
+import GlassDialog from '../components/ui/GlassDialog';
 
 // Type metadata
 const TYPE_META = {
   task:             { label:'Task',           Icon:ClipboardList, color:'text-blue-400',  bg:'bg-blue-500/10' },
   doc:              { label:'Tài liệu',       Icon:FileText,      color:'text-yellow-400',bg:'bg-yellow-500/10' },
+  privateDoc:       { label:'Tài liệu nội bộ',Icon:FileText,      color:'text-amber-400', bg:'bg-amber-500/10' },
   event:            { label:'Sự kiện lịch',   Icon:Calendar,      color:'text-purple-400',bg:'bg-purple-500/10' },
   subjectTask:      { label:'Checklist môn',  Icon:BookOpen,      color:'text-green-400', bg:'bg-green-500/10' },
   roadmapEvent:     { label:'Lộ trình',       Icon:Map,           color:'text-orange-400',bg:'bg-orange-500/10' },
@@ -26,7 +27,8 @@ const TYPE_META = {
 function getItemName(item) {
   switch (item.type) {
     case 'task':              return item.data?.task          || '(Không tên)';
-    case 'doc':               return item.data?.name         || '(Không tên)';
+    case 'doc':
+    case 'privateDoc':        return item.data?.name         || '(Không tên)';
     case 'event':             return item.data?.title        || '(Không tên)';
     case 'subjectTask':       return item.data?.title        || '(Không tên)';
     case 'roadmapEvent':      return item.data?.level || item.data?.task || item.data?.goal || item.data?.title || '(Không tên)';
@@ -42,7 +44,8 @@ function getItemName(item) {
 function getItemSub(item) {
   switch (item.type) {
     case 'task':              return item.data?.code ? `Môn: ${item.data.code}` : '';
-    case 'doc':               return item.data?.type ? `Loại: ${item.data.type}` : '';
+    case 'doc':
+    case 'privateDoc':        return item.data?.type ? `Loại: ${item.data.type}` : '';
     case 'event':             return item.data?.date ? `Ngày: ${item.data.date}` : '';
     case 'subjectTask':       return item.meta?.subjectId ? `Môn: ${item.meta.subjectId}` : '';
     case 'roadmapEvent':      return item.meta?.year ? `Năm: ${item.meta.year}` : '';
@@ -61,45 +64,33 @@ function formatDate(iso) {
   } catch { return iso; }
 }
 
-// ── Confirm Modal ──────────────────────────────────────────────────────────
+// ── Confirm Modal via GlassDialog Top Layer (UI-02 & UI-10) ───────────────
 function ConfirmModal({ msg, onConfirm, onClose }) {
   const [busy, setBusy] = useState(false);
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" 
-      onClick={onClose}
-    >
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-[#1e1e1e] border border-gray-700 rounded-2xl w-full max-w-xs shadow-2xl" 
-        onClick={e=>e.stopPropagation()}
-      >
-        <div className="px-5 py-5">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5"/>
-            <div>
-              <div className="font-bold text-white text-sm mb-1">Xác nhận</div>
-              <p className="text-xs text-gray-400 leading-relaxed">{msg}</p>
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-3 px-5 pb-5">
-          <button onClick={onClose}
-            className="flex-1 py-2 border border-gray-700 rounded-xl text-sm text-gray-400 hover:bg-[#252525]">
+    <GlassDialog
+      open={true}
+      onClose={onClose}
+      title="Xác nhận xóa vĩnh viễn"
+      maxWidthClass="max-w-xs"
+      footer={
+        <div className="flex gap-3">
+          <button type="button" autoFocus onClick={onClose}
+            className="flex-1 py-2.5 border border-[var(--border-default)] rounded-xl text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]">
             Hủy
           </button>
-          <button disabled={busy} onClick={async () => { setBusy(true); const saved = await onConfirm(); setBusy(false); if (saved !== false) onClose(); }}
-            className="flex-1 py-2 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl">
+          <button type="button" disabled={busy} onClick={async () => { setBusy(true); const saved = await onConfirm(); setBusy(false); if (saved !== false) onClose(); }}
+            className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl">
             {busy ? 'Đang xử lý…' : 'Xác nhận'}
           </button>
         </div>
-      </motion.div>
-    </motion.div>
+      }
+    >
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5"/>
+        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{msg}</p>
+      </div>
+    </GlassDialog>
   );
 }
 
@@ -118,40 +109,43 @@ function TrashRow({ item, onRestore, onDelete }) {
         initial={{ opacity: 0, x: -10 }}
         animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="flex items-center gap-4 p-4 rounded-xl border border-gray-800/60 bg-[#1a1a1a] hover:border-gray-700 transition-all group"
+        className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-4 rounded-xl border border-gray-800/60 bg-[#1a1a1a] hover:border-gray-700 transition-all group"
       >
-        {/* Icon */}
-        <div className={`w-9 h-9 ${meta.bg} rounded-xl flex items-center justify-center shrink-0`}>
-          <meta.Icon className={`w-4 h-4 ${meta.color}`}/>
-        </div>
-
-        {/* Info */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${meta.bg} ${meta.color} border-current/20`}>
-              {meta.label}
-            </span>
-            <span className="text-sm font-medium text-gray-200 truncate">{name}</span>
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          {/* Icon */}
+          <div className={`w-9 h-9 ${meta.bg} rounded-xl flex items-center justify-center shrink-0`}>
+            <meta.Icon className={`w-4 h-4 ${meta.color}`}/>
           </div>
-          <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-            {sub && <span className="text-[10px] text-gray-500">{sub}</span>}
-            <span className="text-[10px] text-gray-600">
-              Xóa bởi <span className="text-gray-500 font-medium">{item.deletedByName||'Unknown'}</span>
-              {delDate && <span> · {delDate}</span>}
-            </span>
+
+          {/* Info */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start gap-2 flex-wrap">
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${meta.bg} ${meta.color} border-current/20`}>
+                {meta.label}
+              </span>
+              <span className="text-sm font-medium text-gray-200 line-clamp-2 break-words">{name}</span>
+            </div>
+            <div className="flex items-center gap-3 mt-1 flex-wrap">
+              {sub && <span className="text-[10px] text-gray-500">{sub}</span>}
+              <span className="text-[10px] text-gray-500">
+                Xóa bởi <span className="text-gray-400 font-medium">{item.deletedByName||'Unknown'}</span>
+                {delDate && <span> · {delDate}</span>}
+              </span>
+            </div>
           </div>
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button onClick={()=>onRestore(item.id)}
+        <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-800/40">
+          <button type="button" onClick={()=>onRestore(item.id)}
             title="Khôi phục"
             className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500/10 hover:bg-green-500/20 text-green-400 border border-green-500/20 rounded-lg text-xs font-bold transition-colors">
             <RotateCcw className="w-3 h-3"/> Khôi phục
           </button>
-          <button onClick={()=>setConfirmDel(true)}
+          <button type="button" onClick={()=>setConfirmDel(true)}
             title="Xóa vĩnh viễn"
-            className="p-1.5 text-gray-600 hover:text-red-400 border border-gray-800 hover:border-red-500/30 rounded-lg transition-colors">
+            aria-label="Xóa vĩnh viễn"
+            className="p-2 text-gray-500 hover:text-red-400 border border-gray-800 hover:border-red-500/30 rounded-lg transition-colors">
             <Trash2 className="w-4 h-4"/>
           </button>
         </div>
@@ -177,6 +171,8 @@ export default function Trash() {
   const { isCore, restoreFromTrash, permanentDeleteTrash, emptyTrash } = useApp();
   const { data: trash = [] } = useTrash();
   const [filter,       setFilter]       = useState('all');
+  const [pagination,   setPagination]   = useState({ key: 'all', count: 25 });
+  const visibleCount = pagination.key === filter ? pagination.count : 25;
   const [confirmEmpty, setConfirmEmpty] = useState(false);
 
   // Guard — chỉ Core truy cập
@@ -242,7 +238,7 @@ export default function Trash() {
       </div>
 
       {/* List */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
         {filtered.length === 0 ? (
           <motion.div 
             initial={{ opacity: 0 }}
@@ -256,7 +252,7 @@ export default function Trash() {
         ) : (
           <div className="space-y-2">
             <AnimatePresence mode="popLayout">
-              {filtered.map(item=>(
+              {filtered.slice(0, visibleCount).map(item=>(
                 <TrashRow
                   key={item.id}
                   item={item}
@@ -265,6 +261,17 @@ export default function Trash() {
                 />
               ))}
             </AnimatePresence>
+            {filtered.length > visibleCount && (
+              <div className="flex justify-center pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPagination({ key: filter, count: visibleCount + 25 })}
+                  className="px-4 py-2 bg-[#1a1a1a] hover:bg-[#252525] border border-gray-800 rounded-xl text-xs font-bold text-blue-400 transition-colors"
+                >
+                  Xem thêm ({filtered.length - visibleCount} mục)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

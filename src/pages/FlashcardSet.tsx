@@ -8,8 +8,9 @@ import {
   Trophy, CheckCircle, HelpCircle, FileEdit, Zap,
   RefreshCw
 } from 'lucide-react';
-import { useApp, toArr } from '../context/AppContext';
+import { useApp, toArr, uid } from '../context/AppContext';
 import { suggestDefinitions } from '../services/vocabService';
+import { getTermKey, getTermLevel, countSetMastered } from '../utils/vocabProgress';
 import { isImeComposing } from '../utils/stringUtils';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
 import {
@@ -28,7 +29,7 @@ const EMPTY_SET = Object.freeze({ title: '', description: '', terms: [] });
 export default function FlashcardSet() {
   const { setId } = useParams();
   const {
-    currentUser, editVocabSet, markWordLearned, incrementWordLevel,
+    currentUser, isCore, isSuperAdmin, editVocabSet, markWordLearned, incrementWordLevel,
     addQuizResult, toast
   } = useApp();
   const { data: vocab = {} } = useVocab();
@@ -36,9 +37,8 @@ export default function FlashcardSet() {
   const { data: quizHistory = {} } = useQuizHistory();
 
   const set = vocab[setId] || EMPTY_SET;
-  // progress is now { wordIndex: level }
+  // LOG-04: progress supports stable term.id keys with fallback to legacy numeric index keys
   const progress = useMemo(() => userVocab[currentUser?.id]?.[setId] || {}, [userVocab, currentUser, setId]);
-  const masteredCount = useMemo(() => Object.values(progress).filter(lv => Number(lv) === 6).length, [progress]);
 
   const [activeTab, setActiveTab] = useState('list'); // 'list' | 'study' | 'quiz'
   const [cards, setCards] = useState([]);
@@ -49,7 +49,9 @@ export default function FlashcardSet() {
   const [description, setDescription] = useState('');
   const [title, setTitle] = useState('');
 
-  const canEdit = !!currentUser; // Everyone can edit
+  const masteredCount = useMemo(() => countSetMastered(cards, progress), [cards, progress]);
+  // Mục 0.3: Only the vocab set author or Core/Super Admin may edit the set
+  const canEdit = Boolean(currentUser && (isCore || isSuperAdmin || set.authorId === currentUser.id));
 
   // Study (Swipe + Flip) State
   const [studyIndex, setStudyIndex] = useState(0);
@@ -113,9 +115,30 @@ export default function FlashcardSet() {
 
 
   const handleSave = async () => {
-    if (await editVocabSet({ ...set, terms: cards, exampleSource, description, title })) setIsEditing(false);
+    // LOG-19: Drop completely blank cards; reject partially empty cards missing word or definition
+    const nonEmpty = cards.filter(c =>
+      Boolean(String(c.word || '').trim() || String(c.definition || '').trim() || String(c.example || '').trim())
+    );
+    const invalid = nonEmpty.find(c => !String(c.word || '').trim() || !String(c.definition || '').trim());
+    if (invalid) {
+      toast('Vui lòng điền đủ Thuật ngữ và Định nghĩa cho mọi thẻ (hoặc xóa thẻ trống).', 'warning');
+      return;
+    }
+    const normalizedCards = nonEmpty.map(c => ({
+      ...c,
+      id: c.id || uid(),
+      word: String(c.word).trim(),
+      definition: String(c.definition).trim(),
+    }));
+    if (await editVocabSet({ ...set, terms: normalizedCards, exampleSource, description, title })) {
+      setCards(normalizedCards);
+      setIsEditing(false);
+    }
   };
-  const handleAddCard = () => { setCards([...cards, { word: '', definition: '', type: 'n', level: 'B1', ipa: '', example: '', exampleVi: '' }]); };
+  const updateCardField = (idx: number, field: string, value: string) => {
+    setCards(prev => prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item)));
+  };
+  const handleAddCard = () => { setCards([...cards, { id: uid(), word: '', definition: '', type: 'n', level: 'B1', ipa: '', example: '', exampleVi: '' }]); };
   const handleRemoveCard = (idx) => {
     if (window.confirm('Bạn có chắc chắn muốn xóa thẻ này?')) {
       setCards(cards.filter((_, i) => i !== idx));
@@ -153,9 +176,10 @@ export default function FlashcardSet() {
 
   const handleSwipeAction = (direction) => {
     const isRight = direction === 'right';
+    const currentCard = cards[studyIndex];
     if (isRight) {
       setStudyResults(prev => ({ ...prev, remembered: prev.remembered + 1 }));
-      if (setId !== undefined) void incrementWordLevel(setId, studyIndex);
+      if (setId !== undefined && currentCard) void incrementWordLevel(setId, getTermKey(currentCard, studyIndex));
     } else {
       setStudyResults(prev => ({ ...prev, forgotten: prev.forgotten + 1 }));
     }
@@ -170,8 +194,9 @@ export default function FlashcardSet() {
 
   // ── QUIZ LOGIC ───────────────────────────────────────────────────────────
   const startQuiz = () => {
-    if (cards.length < 4) { toast('Cần ít nhất 4 từ vựng để tạo bài kiểm tra!', 'warning'); return; }
-    const questions = generateQuiz(cards);
+    const validCards = cards.filter(c => String(c.word || '').trim() && String(c.definition || '').trim());
+    if (validCards.length < 4) { toast('Cần ít nhất 4 từ vựng đầy đủ thuật ngữ & định nghĩa để tạo bài kiểm tra!', 'warning'); return; }
+    const questions = generateQuiz(validCards);
     setQuizQuestions(questions);
     setQuizIndex(0);
     setQuizScore(0);
@@ -185,8 +210,8 @@ export default function FlashcardSet() {
 
   const generateQuiz = (terms) => {
     // Chỉ kiểm tra những từ chưa Nhớ sâu (Lv 6) hoặc kiểm tra ngẫu nhiên nếu đã nhớ hết
-    const pool = terms.map((t, i) => ({ ...t, originalIndex: i }));
-    const available = pool.filter(t => (Number(progress[t.originalIndex]) || 0) < 6);
+    const pool = terms.map((t, i) => ({ ...t, originalIndex: i, termKey: getTermKey(t, i) }));
+    const available = pool.filter(t => getTermLevel(progress, t, t.originalIndex) < 6);
     const toQuiz = available.length >= 4 ? available : pool;
 
     const shuffled = [...toQuiz].sort(() => Math.random() - 0.5);
@@ -201,29 +226,29 @@ export default function FlashcardSet() {
       // Chuẩn hóa từ và định nghĩa để tránh lộ đáp án
       const cleanWord = (term.word || '').trim();
       const escapedWord = cleanWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(escapedWord, 'gi');
+      const regex = cleanWord ? new RegExp(escapedWord, 'gi') : null;
 
       if (type === 'choice') {
         const distractors = terms.filter(t => t.word !== term.word).sort(() => Math.random() - 0.5).slice(0, 3).map(t => t.definition);
         const options = [...distractors, term.definition].sort(() => Math.random() - 0.5);
-        return { type, question: `"${term.word}" có nghĩa là gì?`, answer: term.definition, options, term, wordIndex: term.originalIndex };
+        return { type, question: `"${term.word}" có nghĩa là gì?`, answer: term.definition, options, term, wordKey: term.termKey };
       } else if (type === 'tf') {
         const isMatch = Math.random() > 0.5;
         const shownDef = isMatch ? term.definition : (terms.find(t => t.word !== term.word)?.definition || '...');
-        return { type, question: `"${term.word}" nghĩa là "${shownDef}"?`, answer: isMatch ? 'true' : 'false', term, wordIndex: term.originalIndex };
+        return { type, question: `"${term.word}" nghĩa là "${shownDef}"?`, answer: isMatch ? 'true' : 'false', term, wordKey: term.termKey };
       } else if (type === 'fill') {
         let blanked = "_____";
-        if (term.example) {
+        if (term.example && regex) {
           const tempBlanked = term.example.replace(regex, '_____');
           if (tempBlanked !== term.example) {
             blanked = tempBlanked;
           }
         }
-        return { type, question: `Điền từ còn thiếu: ${blanked}`, hint: `Nghĩa: ${term.definition}`, answer: cleanWord, term, wordIndex: term.originalIndex };
+        return { type, question: `Điền từ còn thiếu: ${blanked}`, hint: `Nghĩa: ${term.definition}`, answer: cleanWord, term, wordKey: term.termKey };
       } else {
         // Đối với câu hỏi tự luận, cũng phải che từ đi nếu nó xuất hiện trong định nghĩa
-        const hiddenDef = (term.definition || '').replace(regex, '_____');
-        return { type, question: `Hãy ghi lại thuật ngữ cho nghĩa: "${hiddenDef}"`, answer: cleanWord, term, wordIndex: term.originalIndex };
+        const hiddenDef = regex ? (term.definition || '').replace(regex, '_____') : (term.definition || '');
+        return { type, question: `Hãy ghi lại thuật ngữ cho nghĩa: "${hiddenDef}"`, answer: cleanWord, term, wordKey: term.termKey };
       }
     });
   };
@@ -256,7 +281,7 @@ export default function FlashcardSet() {
       userAns: ans,
       correctAns: current.answer,
       isCorrect,
-      wordIndex: current.wordIndex
+      wordKey: current.wordKey
     };
     setQuizDetails(prev => [...prev, detailItem]);
 
@@ -266,8 +291,8 @@ export default function FlashcardSet() {
         setQuizFeedback(null);
         setUserAnswer('');
 
-        if (isCorrect && setId !== undefined) {
-          void incrementWordLevel(setId, current.wordIndex);
+        if (isCorrect && setId !== undefined && current.wordKey !== undefined) {
+          void incrementWordLevel(setId, current.wordKey);
         }
 
         if (quizIndex < quizQuestions.length - 1) {
@@ -422,7 +447,7 @@ export default function FlashcardSet() {
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
         <div className="max-w-4xl mx-auto h-full">
 
           {/* ── LIST VIEW ──────────────────────────────────────────────────── */}
@@ -430,16 +455,18 @@ export default function FlashcardSet() {
             <div className="space-y-4 pb-20">
               <AnimatePresence mode="popLayout">
                 {cards.map((c, i) => ({ ...c, originalIndex: i }))
-                  .filter(card => !hideMastered || (Number(progress[card.originalIndex]) || 0) < 6)
+                  .filter(card => !hideMastered || getTermLevel(progress, card, card.originalIndex) < 6)
                   .map((card) => {
                     const idx = card.originalIndex;
+                    const termKey = getTermKey(card, idx);
+                    const termLevel = getTermLevel(progress, card, idx);
                     return (
                       <motion.div
                         layout
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95 }}
-                        key={idx}
+                        key={card.id || idx}
                         className={`bg-[#1a1a1a] border rounded-2xl p-5 transition-all ${isEditing ? 'border-indigo-500/30' : 'border-gray-800 hover:border-gray-700'}`}
                       >
                         {isEditing ? (
@@ -458,12 +485,12 @@ export default function FlashcardSet() {
                                 <input
                                   placeholder="Thuật ngữ"
                                   value={card.word}
-                                  onChange={e => { const n = [...cards]; n[idx].word = e.target.value; setCards(n); }}
+                                  onChange={e => updateCardField(idx, 'word', e.target.value)}
                                   className="flex-1 bg-[#121212] border border-gray-800 rounded-xl px-4 py-2.5 text-sm font-bold focus:border-indigo-500 outline-none"
                                 />
                                 <select
                                   value={card.type}
-                                  onChange={e => { const n = [...cards]; n[idx].type = e.target.value; setCards(n); }}
+                                  onChange={e => updateCardField(idx, 'type', e.target.value)}
                                   className="w-24 bg-[#121212] border border-gray-800 rounded-xl px-2 py-2.5 text-xs font-bold focus:border-indigo-500 outline-none text-indigo-400"
                                 >
                                   <option value="">Loại</option>
@@ -477,7 +504,7 @@ export default function FlashcardSet() {
                                 </select>
                                 <select
                                   value={card.level}
-                                  onChange={e => { const n = [...cards]; n[idx].level = e.target.value; setCards(n); }}
+                                  onChange={e => updateCardField(idx, 'level', e.target.value)}
                                   className="w-16 bg-[#121212] border border-gray-800 rounded-xl px-2 py-2.5 text-xs font-black focus:border-indigo-500 outline-none text-amber-400"
                                 >
                                   <option value="">Lvl</option>
@@ -492,14 +519,14 @@ export default function FlashcardSet() {
                               <input
                                 placeholder="Định nghĩa (Ví dụ: Vật lý học)"
                                 value={card.definition}
-                                onChange={e => { const n = [...cards]; n[idx].definition = e.target.value; setCards(n); }}
+                                onChange={e => updateCardField(idx, 'definition', e.target.value)}
                                 className="flex-1 bg-[#121212] border border-gray-800 rounded-xl px-4 py-2.5 text-sm focus:border-indigo-500 outline-none"
                               />
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                              <input placeholder="Phiên âm (Ví dụ: /ˈfɪz.ɪks/)" value={card.ipa} onChange={e => { const n = [...cards]; n[idx].ipa = e.target.value; setCards(n); }} className="bg-[#121212] border border-gray-800 rounded-xl px-4 py-2 text-[11px] focus:border-indigo-500 outline-none" />
-                              <input placeholder="Câu ví dụ..." value={card.example} onChange={e => { const n = [...cards]; n[idx].example = e.target.value; setCards(n); }} className="bg-[#121212] border border-gray-800 rounded-xl px-4 py-2 text-[11px] focus:border-indigo-500 outline-none" />
-                              <input placeholder="Dịch nghĩa ví dụ..." value={card.exampleVi} onChange={e => { const n = [...cards]; n[idx].exampleVi = e.target.value; setCards(n); }} className="bg-[#121212] border border-gray-800 rounded-xl px-4 py-2 text-[11px] focus:border-indigo-500 outline-none" />
+                              <input placeholder="Phiên âm (Ví dụ: /ˈfɪz.ɪks/)" value={card.ipa} onChange={e => updateCardField(idx, 'ipa', e.target.value)} className="bg-[#121212] border border-gray-800 rounded-xl px-4 py-2 text-[11px] focus:border-indigo-500 outline-none" />
+                              <input placeholder="Câu ví dụ..." value={card.example} onChange={e => updateCardField(idx, 'example', e.target.value)} className="bg-[#121212] border border-gray-800 rounded-xl px-4 py-2 text-[11px] focus:border-indigo-500 outline-none" />
+                              <input placeholder="Dịch nghĩa ví dụ..." value={card.exampleVi} onChange={e => updateCardField(idx, 'exampleVi', e.target.value)} className="bg-[#121212] border border-gray-800 rounded-xl px-4 py-2 text-[11px] focus:border-indigo-500 outline-none" />
                             </div>
                           </div>
                         ) : (
@@ -531,18 +558,18 @@ export default function FlashcardSet() {
                             <div className="flex flex-col items-center gap-1 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => setId !== undefined && markWordLearned(setId, idx, Number(progress[idx]) !== 6)}
-                                title={Number(progress[idx]) === 6 ? 'Bỏ đánh dấu Nhớ sâu' : 'Đánh dấu Nhớ sâu (Lv 6)'}
+                                onClick={() => setId !== undefined && markWordLearned(setId, termKey, termLevel !== 6)}
+                                title={termLevel === 6 ? 'Bỏ đánh dấu Nhớ sâu' : 'Đánh dấu Nhớ sâu (Lv 6)'}
                                 className="cursor-pointer transition-transform active:scale-95"
                               >
-                                {Number(progress[idx]) === 6 ? (
+                                {termLevel === 6 ? (
                                   <div className="flex flex-col items-center gap-1 bg-green-500/10 hover:bg-green-500/20 p-3 rounded-2xl border border-green-500/20">
                                     <CheckCircle2 className="w-6 h-6 text-green-500" />
                                     <span className="text-[8px] font-black text-green-600 uppercase tracking-tighter">Nhớ sâu</span>
                                   </div>
                                 ) : (
                                   <div className="flex flex-col items-center gap-1 bg-gray-800/40 hover:border-indigo-500/40 p-3 rounded-2xl border border-gray-800/60 min-w-[56px]">
-                                    <span className="text-xl font-black text-gray-400 leading-none">{Number(progress[idx]) || 0}</span>
+                                    <span className="text-xl font-black text-gray-400 leading-none">{termLevel}</span>
                                     <span className="text-[8px] font-black text-gray-500 uppercase tracking-tighter">Bậc</span>
                                   </div>
                                 )}

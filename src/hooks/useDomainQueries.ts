@@ -26,7 +26,6 @@ export const useUserVocab = () => useDomain('userVocab');
 export const useQuizHistory = () => useDomain('quizHistory');
 export const useReports = () => useDomain('reports');
 export const useTrash = () => useDomain('trash');
-export const useAllGrades = () => useDomain('grades');
 export const useGamifTitles = () => useFirebaseQuery<any[]>(['gamif_titles'], 'gamif_titles', toArray);
 export const useGamifAwards = () => useFirebaseQuery<any>(['gamif_awards'], 'gamif_awards', v => Object.fromEntries(Object.entries(v || {}).map(([id, items]) => [id, toArray(items)])));
 export const useGamifSeasons = () => useFirebaseQuery<any[]>(['gamif_seasons'], 'gamif_seasons', v => toArray(v).sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt))));
