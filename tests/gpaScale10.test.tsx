@@ -196,4 +196,83 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     expect(screen.getByText('3.70')).toBeTruthy();
     expect(screen.getByText('Hệ 10: 8.60 · 1 TV')).toBeTruthy();
   });
+
+  it('preserves original semester GPA on retakes, counts each retake in its own semester, and uses best grade once for CPA', () => {
+    const grades = {
+      [subA.id]: {
+        status: 'Đã học',
+        semester: '1',
+        cc: 3.0,
+        gk: 3.0,
+        ck: 3.0,
+        retakes: [
+          { status: 'Đã học', semester: '2', cc: 3.5, gk: 3.5, ck: 3.5 },
+          { status: 'Đã học', semester: '3', cc: 8.6, gk: 8.6, ck: 8.6 },
+        ],
+      },
+    };
+
+    const stats = calcGpaStats(grades);
+    // Original Sem 1 preserves F (0.00 / 3.00)
+    expect(stats.semGPA['1']).toBe('0.00');
+    expect(stats.semGPA10['1']).toBe('3.00');
+    // Sem 2 counts Retake #1 (0.00 / 3.50)
+    expect(stats.semGPA['2']).toBe('0.00');
+    expect(stats.semGPA10['2']).toBe('3.50');
+    // Sem 3 counts Retake #2 (3.70 / 8.60)
+    expect(stats.semGPA['3']).toBe('3.70');
+    expect(stats.semGPA10['3']).toBe('8.60');
+    // Cumulative CPA uses highest grade (3.70 / 8.60) ONCE
+    expect(stats.cpa).toBe('3.70');
+    expect(stats.cpa10).toBe('8.60');
+    expect(stats.rawCredits).toBe(subA.credits);
+    expect(stats.credits).toBe(subA.credits);
+    expect(stats.done).toBe(1);
+    expect(stats.failed).toHaveLength(0);
+    expect(stats.retakeEntries).toHaveLength(1);
+    expect(stats.retakeEntries[0].passed).toBe(true);
+  });
+
+  it('auto-adds chained retake rows in GradesTable when a retake fails again, and stops once passed', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const grades = {
+      [subA.id]: { status: 'Đã học', semester: '1', cc: '2', gk: '2', ck: '2' },
+    };
+
+    render(<GradesTable profile={{ fullName: 'Test SV' }} grades={grades} onSave={onSave} canEdit={true} />);
+
+    // Enter edit mode from the failed-course panel
+    fireEvent.click(screen.getByRole('button', { name: /Nhập điểm học lại/i }));
+    expect(screen.getByText('Học lại lần 1')).toBeTruthy();
+    expect(screen.queryByText('Học lại lần 2')).toBeNull();
+
+    // Fail retake #1 in semester 2 -> retake #2 automatically appears underneath!
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 kỳ`), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 trạng thái`), { target: { value: 'Đã học' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 CC`), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 GK`), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 CK`), { target: { value: '3' } });
+
+    expect(screen.getByText('Trượt tiếp')).toBeTruthy();
+    expect(screen.getByText('Học lại lần 2')).toBeTruthy();
+
+    // Pass retake #2 in semester 3 -> marked passed, no retake #3 row!
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 kỳ`), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 trạng thái`), { target: { value: 'Đã học' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 CC`), { target: { value: '8.6' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 GK`), { target: { value: '8.6' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 CK`), { target: { value: '8.6' } });
+
+    expect(screen.getByText('✓ Đã qua môn')).toBeTruthy();
+    expect(screen.queryByText('Học lại lần 3')).toBeNull();
+
+    // Save and verify persisted retakes payload
+    const saveBtns = screen.getAllByRole('button', { name: /^Lưu$/i });
+    fireEvent.click(saveBtns[saveBtns.length - 1]);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const saved = onSave.mock.calls[0][0];
+    expect(saved[subA.id].retakes).toHaveLength(2);
+    expect(saved[subA.id].retakes[0].semester).toBe('2');
+    expect(saved[subA.id].retakes[1].semester).toBe('3');
+  });
 });

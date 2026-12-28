@@ -1,10 +1,17 @@
 import React, { useState, useMemo } from 'react';
-import { CheckCircle, Download, Edit3, Save, XCircle } from 'lucide-react';
+import { CheckCircle, Download, Edit3, Save, XCircle, RotateCcw, Trash2 } from 'lucide-react';
 import { subjectDatabase, electiveLimits } from '../../data';
-import { calcGpaStats, exportGradesToCSV, calcResult, isActiveElectiveSelection } from '../../utils/gradeUtils';
+import { calcGpaStats, exportGradesToCSV, calcResult, isActiveElectiveSelection, normalizeRetakes } from '../../utils/gradeUtils';
 import { SEMESTERS } from '../../constants/profileConstants';
 
 const fmtScoreCell = (v) => (v !== '' && v !== null && v !== undefined ? v : '—');
+const isEmptyRetake = (rt) =>
+  !rt ||
+  (!rt.semester &&
+    (!rt.status || rt.status === 'Chưa học') &&
+    fmtScoreCell(rt.cc) === '—' &&
+    fmtScoreCell(rt.gk) === '—' &&
+    fmtScoreCell(rt.ck) === '—');
 
 function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
   const g = grades[subject.id] || {};
@@ -120,8 +127,51 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
     });
   };
 
+  const handleRetakeChange = (subjectId, retakeIdx, field, value) => {
+    setDraftGrades(prev => {
+      const base = prev || grades || {};
+      const subGrade = base[subjectId] || {};
+      const list = [...normalizeRetakes(subGrade.retakes)];
+      while (list.length <= retakeIdx) {
+        list.push({ status: 'Chưa học', semester: '', cc: '', gk: '', ck: '' });
+      }
+      const nextItem = { ...list[retakeIdx], [field]: value };
+      if (field === 'status' && value === 'Chưa học') {
+        nextItem.cc = '';
+        nextItem.gk = '';
+        nextItem.ck = '';
+      }
+      list[retakeIdx] = nextItem;
+      return {
+        ...base,
+        [subjectId]: { ...subGrade, retakes: list },
+      };
+    });
+  };
+
+  const handleRemoveRetake = (subjectId, retakeIdx) => {
+    setDraftGrades(prev => {
+      const base = prev || grades || {};
+      const subGrade = base[subjectId] || {};
+      const list = normalizeRetakes(subGrade.retakes).filter((_, i) => i !== retakeIdx);
+      return {
+        ...base,
+        [subjectId]: { ...subGrade, retakes: list.length ? list : null },
+      };
+    });
+  };
+
   const handleSave = async () => {
-    if (await onSave(localGrades) !== false) {
+    const cleaned = Object.fromEntries(
+      Object.entries(localGrades || {}).map(([sid, subGrade]: [string, any]) => {
+        if (!subGrade || typeof subGrade !== 'object' || !('retakes' in subGrade)) {
+          return [sid, subGrade];
+        }
+        const pruned = normalizeRetakes(subGrade.retakes).filter(rt => !isEmptyRetake(rt));
+        return [sid, { ...subGrade, retakes: pruned.length ? pruned : null }];
+      })
+    );
+    if (await onSave(cleaned) !== false) {
       setIsEditing(false);
       setDraftGrades(null);
       setEditBaseline(null);
@@ -310,44 +360,261 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
         </div>
       </div>
 
-      {gpaStats.failed && gpaStats.failed.length > 0 && (
+      {gpaStats.retakeEntries && gpaStats.retakeEntries.length > 0 && (
         <div className="mt-5 bg-[#1a1a1a] border border-red-500/20 rounded-2xl overflow-hidden">
-          <div className="flex items-center gap-3 px-5 py-3.5 bg-red-500/5 border-b border-red-500/20">
-            <XCircle className="w-4 h-4 text-red-400" />
-            <span className="font-bold text-red-300 text-sm">Môn trượt ({gpaStats.failed.length} môn · điểm F tính 0.0 vào CPA)</span>
-            <span className="ml-auto text-[10px] text-red-500 font-medium">
-              {gpaStats.failed.reduce((s, f) => s + f.credits, 0)} TC bị ảnh hưởng
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-red-500/5 border-b border-red-500/20">
+            <div className="flex items-center gap-2.5">
+              {gpaStats.failed.length > 0 ? (
+                <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+              ) : (
+                <CheckCircle className="w-4 h-4 text-green-400 shrink-0" />
+              )}
+              <div>
+                <span className={`font-bold text-sm ${gpaStats.failed.length > 0 ? 'text-red-300' : 'text-green-300'}`}>
+                  {gpaStats.failed.length > 0
+                    ? `Môn trượt & Học lại (${gpaStats.failed.length} môn đang nợ · ${gpaStats.failed.reduce((s, f) => s + f.credits, 0)} TC)`
+                    : `Lịch sử học lại (Đã qua toàn bộ ${gpaStats.retakeEntries.length} môn)`}
+                </span>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Nhập kỳ &amp; điểm học lại ngay bên dưới để giữ nguyên GPA kỳ trượt cũ và tính đúng GPA kỳ học lại. Nếu trượt tiếp, dòng mới sẽ tự mở bên dưới.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {canEdit && !isEditing && (
+                <button
+                  type="button"
+                  onClick={startEditing}
+                  className="flex items-center gap-1.5 text-xs text-blue-400 border border-blue-500/25 px-3 py-1.5 rounded-xl hover:bg-blue-500/10 transition-all font-bold"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Nhập điểm học lại
+                </button>
+              )}
+              {canEdit && isEditing && (
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="flex items-center gap-1.5 text-xs text-white bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-xl transition-all font-bold"
+                >
+                  <Save className="w-3.5 h-3.5" /> Lưu
+                </button>
+              )}
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className="text-[10px] font-black uppercase text-gray-500 bg-[#1e1e1e]">
                 <tr>
-                  <th className="px-4 py-2.5 border-b border-gray-800 min-w-[200px]">Môn học</th>
-                  <th className="px-3 py-2.5 text-center border-b border-gray-800">Kỳ</th>
-                  <th className="px-3 py-2.5 text-center border-b border-gray-800">Hệ 10</th>
-                  <th className="px-3 py-2.5 text-center border-b border-gray-800">Chữ</th>
-                  <th className="px-3 py-2.5 text-center border-b border-gray-800">Hệ 4</th>
+                  <th className="px-4 py-2.5 border-b border-gray-800 min-w-[210px]">Môn học / Lần học</th>
+                  <th className="px-2 py-2.5 text-center border-b border-gray-800">Kỳ</th>
+                  <th className="px-2 py-2.5 border-b border-gray-800">Trạng thái</th>
+                  <th className="px-1 py-2.5 text-center border-b border-gray-800">CC</th>
+                  <th className="px-1 py-2.5 text-center border-b border-gray-800">GK</th>
+                  <th className="px-1 py-2.5 text-center border-b border-gray-800">CK</th>
+                  <th className="px-2 py-2.5 text-center border-b border-gray-800">Hệ 10</th>
+                  <th className="px-2 py-2.5 text-center border-b border-gray-800">Chữ</th>
+                  <th className="px-2 py-2.5 text-center border-b border-gray-800">Hệ 4</th>
+                  {isEditing && <th className="px-2 py-2.5 text-center border-b border-gray-800 w-9" />}
                 </tr>
               </thead>
               <tbody>
-                {gpaStats.failed.map(f => (
-                  <tr key={f.id} className="border-b border-gray-800/40 hover:bg-red-500/5 transition-colors">
-                    <td className="px-4 py-2.5">
-                      <div className="text-xs font-semibold text-gray-200">{f.name}</div>
-                      <div className="text-[10px] text-gray-600 mt-0.5">{f.code} · {f.credits} TC</div>
-                    </td>
-                    <td className="px-3 py-2.5 text-center text-xs text-gray-500">{f.semester ? `Kỳ ${f.semester}` : '—'}</td>
-                    <td className="px-3 py-2.5 text-center text-sm font-bold text-red-400">{f.he10}</td>
-                    <td className="px-3 py-2.5 text-center text-xs font-bold text-red-400">{f.chu}</td>
-                    <td className="px-3 py-2.5 text-center text-xs font-bold text-red-400">{f.he4}</td>
-                  </tr>
-                ))}
+                {gpaStats.retakeEntries.map(entry => {
+                  const savedRetakes = entry.retakes || [];
+                  const lastRt = savedRetakes[savedRetakes.length - 1];
+                  const lastRtRes = lastRt && lastRt.status === 'Đã học' ? calcResult(lastRt.cc, lastRt.gk, lastRt.ck) : null;
+                  const lastRtFailed = Boolean(lastRtRes && !Number.isNaN(parseFloat(lastRtRes.he4)) && parseFloat(lastRtRes.he4) < 1.0);
+                  const needsNextRow = isEditing && (savedRetakes.length === 0 || lastRtFailed);
+                  const displayRetakes = needsNextRow
+                    ? [...savedRetakes, { status: 'Chưa học', semester: '', cc: '', gk: '', ck: '' }]
+                    : savedRetakes;
+
+                  const scoreInput = (rtIdx, rt, field) => (
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      aria-label={`${entry.code} học lại lần ${rtIdx + 1} ${field.toUpperCase()}`}
+                      value={rt[field] ?? ''}
+                      onChange={e => {
+                        const raw = e.target.value;
+                        if (raw === '') { handleRetakeChange(entry.id, rtIdx, field, ''); return; }
+                        const num = parseFloat(raw);
+                        if (Number.isNaN(num)) return;
+                        const clamped = Math.min(10, Math.max(0, Math.round(num * 10) / 10));
+                        handleRetakeChange(entry.id, rtIdx, field, String(clamped));
+                      }}
+                      className="w-14 text-center text-xs bg-[#252525] border border-gray-700 rounded-lg px-1 py-1 text-white outline-none focus:border-blue-500"
+                    />
+                  );
+
+                  const retakeGradeColor = (v) => {
+                    const n = parseFloat(v);
+                    if (Number.isNaN(n)) return 'text-gray-600';
+                    if (n >= 8.5) return 'text-green-400';
+                    if (n >= 7.0) return 'text-blue-400';
+                    if (n >= 5.5) return 'text-yellow-400';
+                    return 'text-red-400';
+                  };
+
+                  return (
+                    <React.Fragment key={entry.id}>
+                      {/* Original failed attempt row (kept intact for original semester GPA) */}
+                      <tr className="border-b border-gray-800/40 bg-red-500/[0.03]">
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-gray-200">{entry.name}</span>
+                            {entry.passed ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-500/15 text-green-400 border border-green-500/25">
+                                ✓ Đã qua môn
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500/15 text-red-400 border border-red-500/25">
+                                Lần 1 · Trượt
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-gray-500 mt-0.5">
+                            {entry.code} · {entry.credits} TC · Giữ nguyên điểm gốc ở {entry.original.semester ? `Kỳ ${entry.original.semester}` : 'kỳ cũ'}
+                          </div>
+                        </td>
+                        <td className="px-2 py-2.5 text-center text-xs text-gray-400">
+                          {entry.original.semester ? `Kỳ ${entry.original.semester}` : '—'}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs font-medium text-red-400">Đã học (F)</td>
+                        <td className="px-1 py-2.5 text-center text-xs text-gray-500">{fmtScoreCell(localGrades[entry.id]?.cc)}</td>
+                        <td className="px-1 py-2.5 text-center text-xs text-gray-500">{fmtScoreCell(localGrades[entry.id]?.gk)}</td>
+                        <td className="px-1 py-2.5 text-center text-xs text-gray-500">{fmtScoreCell(localGrades[entry.id]?.ck)}</td>
+                        <td className="px-2 py-2.5 text-center text-sm font-bold text-red-400 tabular-nums">{entry.original.he10}</td>
+                        <td className="px-2 py-2.5 text-center text-xs font-bold text-red-400">{entry.original.chu}</td>
+                        <td className="px-2 py-2.5 text-center text-xs font-bold text-red-400 tabular-nums">{entry.original.he4}</td>
+                        {isEditing && <td />}
+                      </tr>
+
+                      {/* Retake rows (auto-adds next row underneath if previous retake also failed!) */}
+                      {displayRetakes.map((rt, rtIdx) => {
+                        const rtStatus = rt.status || 'Chưa học';
+                        const rtRes = calcResult(rt.cc, rt.gk, rt.ck);
+                        const rtHe4Num = parseFloat(rtRes.he4);
+                        const isScored = (rtStatus === 'Đã học' || rtStatus === 'Đang học') && rtRes.he10 !== '—';
+                        const rtPassed = rtStatus === 'Đã học' && !Number.isNaN(rtHe4Num) && rtHe4Num >= 1.0;
+                        const rtFailed = rtStatus === 'Đã học' && !Number.isNaN(rtHe4Num) && rtHe4Num < 1.0;
+                        const canEnterRt = isEditing && (rtStatus === 'Đã học' || rtStatus === 'Đang học');
+                        const isPlaceholderRow = rtIdx >= savedRetakes.length;
+
+                        return (
+                          <tr
+                            key={`${entry.id}-retake-${rtIdx}`}
+                            className={`border-b border-gray-800/40 transition-colors ${
+                              rtPassed
+                                ? 'bg-green-500/[0.04]'
+                                : rtFailed
+                                  ? 'bg-red-500/[0.04]'
+                                  : 'bg-[#171717] hover:bg-white/[0.02]'
+                            }`}
+                          >
+                            <td className="px-4 py-2.5 pl-8">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <RotateCcw className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                                <span className="text-xs font-semibold text-gray-300">
+                                  Học lại lần {rtIdx + 1}
+                                </span>
+                                {rtPassed && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-500/15 text-green-400">
+                                    Đạt
+                                  </span>
+                                )}
+                                {rtFailed && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-500/15 text-red-400">
+                                    Trượt tiếp
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-2 py-2.5 text-center">
+                              {isEditing ? (
+                                <select
+                                  aria-label={`${entry.code} học lại lần ${rtIdx + 1} kỳ`}
+                                  value={rt.semester || ''}
+                                  onChange={e => handleRetakeChange(entry.id, rtIdx, 'semester', e.target.value)}
+                                  className="text-xs bg-[#252525] border border-gray-700 rounded-lg px-1 py-1 text-white outline-none focus:border-blue-500 w-12"
+                                >
+                                  <option value="">—</option>
+                                  {SEMESTERS.map(s => <option key={s} value={s}>{s}</option>)}
+                                </select>
+                              ) : (
+                                <span className="text-xs text-gray-400">{rt.semester ? `Kỳ ${rt.semester}` : '—'}</span>
+                              )}
+                            </td>
+                            <td className="px-2 py-2.5">
+                              {isEditing ? (
+                                <select
+                                  aria-label={`${entry.code} học lại lần ${rtIdx + 1} trạng thái`}
+                                  value={rtStatus}
+                                  onChange={e => handleRetakeChange(entry.id, rtIdx, 'status', e.target.value)}
+                                  className="text-xs bg-[#252525] border border-gray-700 rounded-lg px-1 py-1 text-white outline-none focus:border-blue-500"
+                                >
+                                  {['Chưa học', 'Đang học', 'Đã học'].map(opt => (
+                                    <option key={opt} value={opt}>{opt}</option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span
+                                  className={`text-xs font-medium ${
+                                    rtStatus === 'Đã học'
+                                      ? rtPassed ? 'text-green-400' : 'text-red-400'
+                                      : rtStatus === 'Đang học'
+                                        ? 'text-yellow-400'
+                                        : 'text-gray-500'
+                                  }`}
+                                >
+                                  {rtStatus}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-1 py-2.5 text-center">
+                              {canEnterRt ? scoreInput(rtIdx, rt, 'cc') : <span className="text-xs text-gray-400">{fmtScoreCell(rt.cc)}</span>}
+                            </td>
+                            <td className="px-1 py-2.5 text-center">
+                              {canEnterRt ? scoreInput(rtIdx, rt, 'gk') : <span className="text-xs text-gray-400">{fmtScoreCell(rt.gk)}</span>}
+                            </td>
+                            <td className="px-1 py-2.5 text-center">
+                              {canEnterRt ? scoreInput(rtIdx, rt, 'ck') : <span className="text-xs text-gray-400">{fmtScoreCell(rt.ck)}</span>}
+                            </td>
+                            <td className={`px-2 py-2.5 text-center font-bold text-sm tabular-nums ${retakeGradeColor(rtRes.he10)}`}>
+                              {isScored ? rtRes.he10 : '—'}
+                            </td>
+                            <td className={`px-2 py-2.5 text-center font-bold text-xs ${retakeGradeColor(rtRes.he10)}`}>
+                              {isScored ? rtRes.chu : '—'}
+                            </td>
+                            <td className={`px-2 py-2.5 text-center font-bold text-xs tabular-nums ${retakeGradeColor(rtRes.he4)}`}>
+                              {isScored ? rtRes.he4 : '—'}
+                            </td>
+                            {isEditing && (
+                              <td className="px-2 py-2.5 text-center">
+                                {!isPlaceholderRow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveRetake(entry.id, rtIdx)}
+                                    aria-label={`Xóa học lại lần ${rtIdx + 1}`}
+                                    className="p-1 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <div className="px-5 py-3 bg-red-500/5 border-t border-red-500/10 text-[10px] text-red-500">
-            ⚠ Các môn trên có điểm F (hệ 4 = 0.0), vẫn tính vào mẫu số CPA và không cộng vào tín chỉ tích lũy cho đến khi học lại đạt điểm cao hơn.
+          <div className="px-5 py-3 bg-red-500/5 border-t border-red-500/10 text-[10px] text-gray-400">
+            ℹ GPA từng kỳ tính đúng theo kỳ học của mỗi lần học (kỳ gốc giữ nguyên F, kỳ học lại tính điểm lần học lại). CPA tích lũy lấy điểm cao nhất của môn đó (chỉ tính 1 lần tín chỉ).
           </div>
         </div>
       )}

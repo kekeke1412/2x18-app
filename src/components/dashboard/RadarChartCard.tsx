@@ -9,8 +9,8 @@ import {
   Radar,
   Tooltip,
 } from 'recharts';
-import { subjectDatabase, calculateHe10, getHe4 } from '../../data';
-import { clampScore } from '../../utils/gradeUtils';
+import { subjectDatabase } from '../../data';
+import { getBestCompletedAttempt } from '../../utils/gradeUtils';
 
 const GOOGLE_COLORS = ['#4285F4', '#34A853', '#FBBC05', '#EA4335'];
 const SHAPE_MARKERS = ['●', '▲', '■', '◆'];
@@ -22,10 +22,10 @@ export function computeCategoryWeightedGPA(myGrades: Record<string, any> = {}) {
   const typeMap: Record<string, { weightedPts: number; credits: number }> = {};
   subjectDatabase.forEach(sub => {
     const g = myGrades?.[sub.id];
-    if (!g || g.status !== 'Đã học' || sub.excludeCPA) return;
-    const h10 = calculateHe10(clampScore(g.cc), clampScore(g.gk), clampScore(g.ck));
-    if (h10 === null) return;
-    const h4 = getHe4(h10);
+    if (!g || sub.excludeCPA) return;
+    const best = getBestCompletedAttempt(g);
+    if (!best) return;
+    const h4 = best.he4;
     const credits = Number(sub.credits) || 0;
     if (credits <= 0) return;
     const type = sub.type || 'Khác';

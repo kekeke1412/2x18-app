@@ -55,12 +55,21 @@ export type GradeStatus =
   | 'Chưa đạt'
   | 'Không học';
 
+export interface GradeRetake {
+  cc?: number | string;
+  gk?: number | string;
+  ck?: number | string;
+  status?: GradeStatus | string;
+  semester?: number | string;
+}
+
 export interface GradeRecord {
   cc?: number | string;
   gk?: number | string;
   ck?: number | string;
   status?: GradeStatus | string;
   semester?: number | string;
+  retakes?: GradeRetake[];
   [key: string]: any;
 }
 

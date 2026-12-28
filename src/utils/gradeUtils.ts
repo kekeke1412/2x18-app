@@ -35,29 +35,103 @@ export const calcResult = (cc: unknown, gk: unknown, ck: unknown) => {
   return { he10: h10.toFixed(1), chu: getLetterGrade(h10), he4: getHe4(h10).toFixed(1) };
 };
 
+export interface RetakeAttempt {
+  semester?: string;
+  status?: string;
+  cc?: number | string;
+  gk?: number | string;
+  ck?: number | string;
+}
+
+export function normalizeRetakes(raw: unknown): RetakeAttempt[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is RetakeAttempt => Boolean(item && typeof item === 'object'));
+  }
+  if (raw && typeof raw === 'object') {
+    return Object.keys(raw as Record<string, unknown>)
+      .sort((a, b) => Number(a) - Number(b))
+      .map(k => (raw as Record<string, unknown>)[k])
+      .filter((item): item is RetakeAttempt => Boolean(item && typeof item === 'object'));
+  }
+  return [];
+}
+
+export interface GradedAttempt {
+  he4: number;
+  he10: number;
+  r: { he10: string; chu: string; he4: string };
+  semester: string;
+  isRetake: boolean;
+}
+
+export function getBestCompletedAttempt(grade: Record<string, any> | undefined): GradedAttempt | null {
+  if (!grade) return null;
+  const attempts: GradedAttempt[] = [];
+
+  if (grade.status === 'Đã học') {
+    const r = calcResult(grade.cc, grade.gk, grade.ck);
+    const he4 = parseFloat(r.he4);
+    const he10 = parseFloat(r.he10);
+    if (!Number.isNaN(he4)) {
+      attempts.push({
+        he4,
+        he10: Number.isNaN(he10) ? 0 : he10,
+        r,
+        semester: String(grade.semester || '').trim(),
+        isRetake: false,
+      });
+    }
+  }
+
+  for (const rt of normalizeRetakes(grade.retakes)) {
+    if (rt.status !== 'Đã học') continue;
+    const r = calcResult(rt.cc, rt.gk, rt.ck);
+    const he4 = parseFloat(r.he4);
+    const he10 = parseFloat(r.he10);
+    if (!Number.isNaN(he4)) {
+      attempts.push({
+        he4,
+        he10: Number.isNaN(he10) ? 0 : he10,
+        r,
+        semester: String(rt.semester || '').trim(),
+        isRetake: true,
+      });
+    }
+  }
+
+  if (!attempts.length) return null;
+  return attempts.reduce((best, cur) => {
+    if (cur.he4 !== best.he4) return cur.he4 > best.he4 ? cur : best;
+    return cur.he10 > best.he10 ? cur : best;
+  });
+}
+
 /**
  * Helper to determine if an elective course counts toward its block's credit quota (LOG-09):
- * Failed courses (status === 'Đã học' with he4 < 1.0) do NOT consume elective quota so students
- * can still select replacement electives.
+ * Failed courses (status === 'Đã học' with he4 < 1.0 and no active/passing retake) do NOT consume
+ * elective quota so students can still select replacement electives.
  */
 export function isActiveElectiveSelection(sub: any, grade: Record<string, any> | undefined): boolean {
   const st = grade?.status;
   if (st === 'Đang học' || st === 'Được miễn' || st === 'Đạt') return true;
   if (st === 'Đã học') {
     if (sub?.excludeCPA) return true;
-    const r = calcResult(grade?.cc, grade?.gk, grade?.ck);
-    const he4 = parseFloat(r.he4);
-    // Count if passing (he4 >= 1.0) or scores not entered yet; do NOT count F (he4 < 1.0)
-    return Number.isNaN(he4) || he4 >= 1.0;
+    const retakes = normalizeRetakes(grade?.retakes);
+    if (retakes.some(rt => rt.status === 'Đang học')) return true;
+    const best = getBestCompletedAttempt(grade);
+    if (!best) return true;
+    return best.he4 >= 1.0;
   }
   return false;
 }
 
 /**
  * Computes GPA/CPA statistics following VNU-Hanoi Decision 3626/QĐ-ĐHQGHN (Mục 0.1 & LOG-09):
- * - F grades (`he4 < 1.0`) ARE included in the CPA denominator (`totalCredits`) with 0.0 grade points
- *   until retaken with a passing grade.
- * - F grades are NOT counted in `earnedCredits` (`credits`), `done`, or elective quota limits.
+ * - Original semester GPA preserves the original attempt (including F) in its semester.
+ * - Each completed retake attempt counts in its own retake semester's GPA.
+ * - Cumulative CPA uses the HIGHEST grade across original + all completed retakes (counted ONCE).
+ * - F grades (`best.he4 < 1.0`) ARE included in CPA denominator until retaken with a passing grade,
+ *   and are NOT counted in `earnedCredits`, `done`, or elective quota limits.
  * - Earned credits per elective block are capped at `electiveLimits[group]`.
  */
 export function calcGpaStats(grades: Record<string, any> = {}) {
@@ -65,6 +139,15 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
   let learning = 0, done = 0;
   const semGPA: Record<string, { pts: number; pts10: number; cr: number }> = {};
   const failed: any[] = [];
+  const retakeEntries: any[] = [];
+
+  const addToSemester = (semKey: string, he4: number, he10: number, credits: number) => {
+    if (!semKey) return;
+    if (!semGPA[semKey]) semGPA[semKey] = { pts: 0, pts10: 0, cr: 0 };
+    semGPA[semKey].pts += he4 * credits;
+    if (!Number.isNaN(he10)) semGPA[semKey].pts10 += he10 * credits;
+    semGPA[semKey].cr += credits;
+  };
 
   // 1. Count active (non-failed) credits per elective group
   const groupCredits: Record<string, number> = {};
@@ -123,31 +206,68 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
         return;
       }
       const r = calcResult(g.cc, g.gk, g.ck);
-      const he4 = parseFloat(r.he4);
-      const he10 = parseFloat(r.he10);
-      if (Number.isNaN(he4)) {
+      const origHe4 = parseFloat(r.he4);
+      const origHe10 = parseFloat(r.he10);
+      if (Number.isNaN(origHe4)) {
         // Marked completed without numeric scores yet
         done++;
         return;
       }
 
-      // Mục 0.1: Both passing and F grades count in CPA & semester GPA denominator
-      totalPoints += he4 * sub.credits;
-      if (!Number.isNaN(he10)) totalPoints10 += he10 * sub.credits;
-      totalCredits += sub.credits;
-      const semKey = String(g.semester || '').trim();
-      if (semKey) {
-        if (!semGPA[semKey]) semGPA[semKey] = { pts: 0, pts10: 0, cr: 0 };
-        semGPA[semKey].pts += he4 * sub.credits;
-        if (!Number.isNaN(he10)) semGPA[semKey].pts10 += he10 * sub.credits;
-        semGPA[semKey].cr += sub.credits;
-      }
+      const origSemKey = String(g.semester || '').trim();
+      addToSemester(origSemKey, origHe4, origHe10, sub.credits);
 
-      if (he4 >= 1.0) {
+      const retakes = normalizeRetakes(g.retakes);
+      const completedAttempts: GradedAttempt[] = [
+        { he4: origHe4, he10: Number.isNaN(origHe10) ? 0 : origHe10, r, semester: origSemKey, isRetake: false },
+      ];
+
+      retakes.forEach(rt => {
+        if (rt.status === 'Đang học') {
+          learning++;
+          return;
+        }
+        if (rt.status !== 'Đã học') return;
+        const rtRes = calcResult(rt.cc, rt.gk, rt.ck);
+        const rtHe4 = parseFloat(rtRes.he4);
+        const rtHe10 = parseFloat(rtRes.he10);
+        if (Number.isNaN(rtHe4)) return;
+        const rtSemKey = String(rt.semester || '').trim();
+        addToSemester(rtSemKey, rtHe4, rtHe10, sub.credits);
+        completedAttempts.push({
+          he4: rtHe4,
+          he10: Number.isNaN(rtHe10) ? 0 : rtHe10,
+          r: rtRes,
+          semester: rtSemKey,
+          isRetake: true,
+        });
+      });
+
+      // VNU-Hanoi 3626: cumulative CPA uses the highest attempt across original + retakes (counted once)
+      const best = completedAttempts.reduce((acc, cur) => {
+        if (cur.he4 !== acc.he4) return cur.he4 > acc.he4 ? cur : acc;
+        return cur.he10 > acc.he10 ? cur : acc;
+      });
+
+      totalPoints += best.he4 * sub.credits;
+      totalPoints10 += best.he10 * sub.credits;
+      totalCredits += sub.credits;
+
+      if (best.he4 >= 1.0) {
         done++;
         addEarnedCredits(sub);
       } else {
-        failed.push({ ...sub, he10: r.he10, chu: r.chu, he4: r.he4, semester: g.semester });
+        failed.push({ ...sub, he10: best.r.he10, chu: best.r.chu, he4: best.r.he4, semester: best.semester });
+      }
+
+      if (origHe4 < 1.0) {
+        retakeEntries.push({
+          ...sub,
+          original: { semester: origSemKey, he10: r.he10, chu: r.chu, he4: r.he4 },
+          retakes,
+          best: { he10: best.r.he10, chu: best.r.chu, he4: best.r.he4, semester: best.semester },
+          passed: best.he4 >= 1.0,
+        });
       }
     }
   });
@@ -174,6 +294,7 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
     semGPA: semGPAFmt,
     semGPA10: semGPA10Fmt,
     failed,
+    retakeEntries,
     rawPoints: totalPoints,
     rawPoints10: totalPoints10,
     rawCredits: totalCredits,
