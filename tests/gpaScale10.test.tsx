@@ -8,6 +8,7 @@ import { GradesTable } from '../src/components/profile/GradesTable';
 import { SemesterSelector } from '../src/components/dashboard/SemesterSelector';
 import { GroupGPACard, sortMembersByGpa } from '../src/components/dashboard/GroupGPACard';
 import { GroupSemesterGPACard } from '../src/components/dashboard/GroupSemesterGPACard';
+import { RadarChartCard, computeCategoryWeightedGPA } from '../src/components/dashboard/RadarChartCard';
 
 vi.mock('../src/context/AppContext', () => ({
   useOptionalApp: () => ({ isCore: true }),
@@ -290,5 +291,22 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     expect(saved[subA.id].retakes[0].he10).toBe('3');
     expect(saved[subA.id].retakes[1].semester).toBe('3');
     expect(saved[subA.id].retakes[1].he10).toBe('8.6');
+  });
+
+  it('produces unique non-colliding shortLabel values for RadarChartCard across all subject categories', () => {
+    const grades: Record<string, any> = {};
+    for (const sub of subjectDatabase) {
+      if (!sub.excludeCPA) {
+        grades[sub.id] = { status: 'Đã học', semester: '1', he10: '9.0' };
+      }
+    }
+    const axes = computeCategoryWeightedGPA(grades);
+    const shortLabels = axes.map(a => a.shortLabel);
+    expect(axes.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(shortLabels).size).toBe(shortLabels.length);
+    expect(shortLabels).not.toContain('Khối kiến thức…');
+
+    render(<RadarChartCard myGrades={grades} />);
+    expect(screen.getByText('Biểu đồ thế mạnh')).toBeTruthy();
   });
 });

@@ -15,30 +15,52 @@ import { getBestCompletedAttempt } from '../../utils/gradeUtils';
 const GOOGLE_COLORS = ['#4285F4', '#34A853', '#FBBC05', '#EA4335'];
 const SHAPE_MARKERS = ['●', '▲', '■', '◆'];
 
+const SHORT_CATEGORY_LABELS: Record<string, string> = {
+  'Khối kiến thức chung': 'KT chung',
+  'Khối kiến thức theo lĩnh vực': 'Theo lĩnh vực',
+  'Khối kiến thức theo khối ngành (bắt buộc)': 'Khối ngành (BB)',
+  'Khối kiến thức theo khối ngành (tự chọn)': 'Khối ngành (TC)',
+  'Khối kiến thức theo nhóm ngành (bắt buộc)': 'Nhóm ngành (BB)',
+  'Khối kiến thức theo nhóm ngành (tự chọn)': 'Nhóm ngành (TC)',
+  'Khối kiến thức ngành (bắt buộc)': 'Ngành (BB)',
+  'Khối kiến thức ngành (tự chọn)': 'Ngành (TC)',
+  'Khóa luận': 'Khóa luận',
+};
+
+export function shortenCategoryLabel(label: string): string {
+  if (SHORT_CATEGORY_LABELS[label]) return SHORT_CATEGORY_LABELS[label];
+  const stripped = label.replace(/^Khối kiến thức\s+/i, '').trim();
+  if (!stripped) return label;
+  return stripped.length > 16 ? `${stripped.slice(0, 15)}…` : stripped;
+}
+
 /**
  * Pure helper computing credit-weighted GPA per subject category (LOG-10).
  */
 export function computeCategoryWeightedGPA(myGrades: Record<string, any> = {}) {
-  const typeMap: Record<string, { weightedPts: number; credits: number }> = {};
+  const typeMap: Record<string, { weightedPts: number; weightedPts10: number; credits: number }> = {};
   subjectDatabase.forEach(sub => {
     const g = myGrades?.[sub.id];
     if (!g || sub.excludeCPA) return;
     const best = getBestCompletedAttempt(g);
     if (!best) return;
     const h4 = best.he4;
+    const h10 = best.he10;
     const credits = Number(sub.credits) || 0;
     if (credits <= 0) return;
     const type = sub.type || 'Khác';
-    if (!typeMap[type]) typeMap[type] = { weightedPts: 0, credits: 0 };
+    if (!typeMap[type]) typeMap[type] = { weightedPts: 0, weightedPts10: 0, credits: 0 };
     typeMap[type].weightedPts += h4 * credits;
+    typeMap[type].weightedPts10 += h10 * credits;
     typeMap[type].credits += credits;
   });
   return Object.entries(typeMap)
     .filter(([, v]) => v.credits > 0)
     .map(([label, v]) => ({
       label,
-      shortLabel: label.length > 14 ? `${label.slice(0, 13)}…` : label,
+      shortLabel: shortenCategoryLabel(label),
       value: Number((Math.round((v.weightedPts / v.credits + Number.EPSILON) * 100) / 100).toFixed(2)),
+      value10: Number((Math.round((v.weightedPts10 / v.credits + Number.EPSILON) * 100) / 100).toFixed(2)),
       max: 4.0,
     }));
 }
@@ -84,9 +106,9 @@ export function RadarChartCard({ myGrades }: any) {
       </div>
 
       <div className="p-4 flex flex-col items-center">
-        <div className="w-full h-[220px]" aria-label="Biểu đồ Radar GPA theo từng nhóm môn học">
-          <ResponsiveContainer width="100%" height="100%" minWidth={180} minHeight={180}>
-            <RadarChart data={axes} outerRadius="74%">
+        <div className="w-full h-[250px]" aria-label="Biểu đồ Radar GPA theo từng nhóm môn học">
+          <ResponsiveContainer width="100%" height="100%" minWidth={180} minHeight={200}>
+            <RadarChart data={axes} outerRadius="64%" margin={{ top: 12, right: 24, bottom: 12, left: 24 }}>
               <PolarGrid stroke="var(--border-default)" />
               <PolarAngleAxis
                 dataKey="shortLabel"
@@ -106,7 +128,12 @@ export function RadarChartCard({ myGrades }: any) {
                   fontSize: '12px',
                   fontWeight: 700,
                 }}
-                formatter={(val: any) => [`${Number(val).toFixed(2)} / 4.0`, 'GPA']}
+                labelFormatter={(_label: any, payload: any) => payload?.[0]?.payload?.label || _label}
+                formatter={(val: any, _name: any, item: any) => {
+                  const v10 = item?.payload?.value10;
+                  const suffix = Number.isFinite(v10) ? ` · Hệ 10: ${Number(v10).toFixed(2)}` : '';
+                  return [`${Number(val).toFixed(2)} / 4.0${suffix}`, 'GPA'];
+                }}
               />
               <Radar
                 name="GPA"
@@ -121,7 +148,7 @@ export function RadarChartCard({ myGrades }: any) {
           </ResponsiveContainer>
         </div>
 
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 w-full mt-2 pt-3 border-t border-[var(--border-default)] px-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 w-full mt-2 pt-3 border-t border-[var(--border-default)] px-1">
           {axes.map((a, i) => {
             const color = GOOGLE_COLORS[i % GOOGLE_COLORS.length];
             const marker = SHAPE_MARKERS[i % SHAPE_MARKERS.length];
@@ -133,7 +160,9 @@ export function RadarChartCard({ myGrades }: any) {
                 <span className="text-xs font-bold shrink-0" style={{ color }} aria-hidden="true">
                   {marker}
                 </span>
-                <span className="text-xs text-[var(--text-secondary)] truncate flex-1">{a.label}</span>
+                <span className="text-xs text-[var(--text-secondary)] truncate flex-1" title={a.label}>
+                  {a.label}
+                </span>
                 <span className="text-xs font-black tabular-nums shrink-0" style={{ color: textColor }}>
                   {a.value.toFixed(2)}
                 </span>
