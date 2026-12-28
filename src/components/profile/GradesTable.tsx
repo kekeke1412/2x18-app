@@ -37,6 +37,22 @@ function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
     if (n >= 5.5) return 'text-yellow-400'; return 'text-red-400';
   };
 
+  const inp = (field) => (
+    <input type="number" min="0" max="10" step="0.1"
+      aria-label={`${subject.code} ${field.toUpperCase()}`}
+      value={g[field] ?? ''}
+      onChange={e => {
+        const raw = e.target.value;
+        onGradeChange(subject.id, 'he10', '');
+        if (raw === '') { onGradeChange(subject.id, field, ''); return; }
+        const num = parseFloat(raw);
+        if (Number.isNaN(num)) return;
+        const clamped = Math.min(10, Math.max(0, Math.round(num * 10) / 10));
+        onGradeChange(subject.id, field, String(clamped));
+      }}
+      className="w-14 text-center text-xs bg-[#252525] border border-gray-700 rounded-lg px-1 py-1 text-white outline-none focus:border-blue-500" />
+  );
+
   const canEnterGrades = isEditing && !isExclude && !isDimmed && (st === 'Đã học' || st === 'Đang học');
 
   return (
@@ -78,7 +94,10 @@ function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
           </span>
         )}
       </td>
-      <td className={`px-2 py-2.5 text-center font-bold text-sm ${gradeColor(r.he10)}`}>
+      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('cc') : <span className="text-xs text-gray-400">{fmtScoreCell(g.cc)}</span>}</td>
+      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('gk') : <span className="text-xs text-gray-400">{fmtScoreCell(g.gk)}</span>}</td>
+      <td className="px-1 py-2.5 text-center">{canEnterGrades ? inp('ck') : <span className="text-xs text-gray-400">{fmtScoreCell(g.ck)}</span>}</td>
+      <td className={`px-2 py-2.5 text-center font-bold text-sm tabular-nums ${gradeColor(r.he10)}`}>
         {canEnterGrades ? (
           <input
             type="number"
@@ -91,9 +110,6 @@ function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
               const raw = e.target.value;
               if (raw === '') {
                 onGradeChange(subject.id, 'he10', '');
-                onGradeChange(subject.id, 'cc', '');
-                onGradeChange(subject.id, 'gk', '');
-                onGradeChange(subject.id, 'ck', '');
                 return;
               }
               const num = parseFloat(raw);
@@ -149,16 +165,14 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
       const subGrade = base[subjectId] || {};
       const list = [...normalizeRetakes(subGrade.retakes)];
       while (list.length <= retakeIdx) {
-        list.push({ status: 'Chưa học', semester: '', he10: '' });
+        list.push({ status: 'Chưa học', semester: '', he10: '', cc: '', gk: '', ck: '' });
       }
       const nextItem = { ...list[retakeIdx], [field]: value };
+      if (field === 'cc' || field === 'gk' || field === 'ck') {
+        nextItem.he10 = '';
+      }
       if (field === 'status' && value === 'Chưa học') {
         nextItem.he10 = '';
-        nextItem.cc = '';
-        nextItem.gk = '';
-        nextItem.ck = '';
-      }
-      if (field === 'he10' && value === '') {
         nextItem.cc = '';
         nextItem.gk = '';
         nextItem.ck = '';
@@ -303,6 +317,9 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                 <th className="px-4 py-3 border-b border-gray-800 min-w-[200px]">Môn học</th>
                 <th className="px-2 py-3 text-center border-b border-gray-800">Kỳ</th>
                 <th className="px-2 py-3 border-b border-gray-800">Trạng thái</th>
+                <th className="px-1 py-3 text-center border-b border-gray-800">CC</th>
+                <th className="px-1 py-3 text-center border-b border-gray-800">GK</th>
+                <th className="px-1 py-3 text-center border-b border-gray-800">CK</th>
                 <th className="px-2 py-3 text-center border-b border-gray-800">Hệ 10</th>
                 <th className="px-2 py-3 text-center border-b border-gray-800">Chữ</th>
                 <th className="px-2 py-3 text-center border-b border-gray-800">Hệ 4</th>
@@ -347,7 +364,7 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                   return (
                     <React.Fragment key={group.label}>
                       <tr className="bg-[#1e1e1e]">
-                        <td colSpan={7} className="px-4 py-2 border-y border-gray-800/60">
+                        <td colSpan={10} className="px-4 py-2 border-y border-gray-800/60">
                           <div className="flex items-center gap-2">
                             <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg border ${colorCls}`}>
                               {group.label}
@@ -427,6 +444,9 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                   <th className="px-4 py-2.5 border-b border-gray-800 min-w-[210px]">Môn học / Lần học</th>
                   <th className="px-2 py-2.5 text-center border-b border-gray-800">Kỳ</th>
                   <th className="px-2 py-2.5 border-b border-gray-800">Trạng thái</th>
+                  <th className="px-1 py-2.5 text-center border-b border-gray-800">CC</th>
+                  <th className="px-1 py-2.5 text-center border-b border-gray-800">GK</th>
+                  <th className="px-1 py-2.5 text-center border-b border-gray-800">CK</th>
                   <th className="px-2 py-2.5 text-center border-b border-gray-800">Hệ 10</th>
                   <th className="px-2 py-2.5 text-center border-b border-gray-800">Chữ</th>
                   <th className="px-2 py-2.5 text-center border-b border-gray-800">Hệ 4</th>
@@ -441,8 +461,28 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                   const lastRtFailed = Boolean(lastRtRes && !Number.isNaN(parseFloat(lastRtRes.he4)) && parseFloat(lastRtRes.he4) < 1.0);
                   const needsNextRow = isEditing && (savedRetakes.length === 0 || lastRtFailed);
                   const displayRetakes = needsNextRow
-                    ? [...savedRetakes, { status: 'Chưa học', semester: '', he10: '' }]
+                    ? [...savedRetakes, { status: 'Chưa học', semester: '', he10: '', cc: '', gk: '', ck: '' }]
                     : savedRetakes;
+
+                  const scoreInput = (rtIdx, rt, field) => (
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      aria-label={`${entry.code} học lại lần ${rtIdx + 1} ${field.toUpperCase()}`}
+                      value={rt[field] ?? ''}
+                      onChange={e => {
+                        const raw = e.target.value;
+                        if (raw === '') { handleRetakeChange(entry.id, rtIdx, field, ''); return; }
+                        const num = parseFloat(raw);
+                        if (Number.isNaN(num)) return;
+                        const clamped = Math.min(10, Math.max(0, Math.round(num * 10) / 10));
+                        handleRetakeChange(entry.id, rtIdx, field, String(clamped));
+                      }}
+                      className="w-14 text-center text-xs bg-[#252525] border border-gray-700 rounded-lg px-1 py-1 text-white outline-none focus:border-blue-500"
+                    />
+                  );
 
                   const retakeGradeColor = (v) => {
                     const n = parseFloat(v);
@@ -478,6 +518,9 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                           {entry.original.semester ? `Kỳ ${entry.original.semester}` : '—'}
                         </td>
                         <td className="px-2 py-2.5 text-xs font-medium text-red-400">Đã học (F)</td>
+                        <td className="px-1 py-2.5 text-center text-xs text-gray-500">{fmtScoreCell(localGrades[entry.id]?.cc)}</td>
+                        <td className="px-1 py-2.5 text-center text-xs text-gray-500">{fmtScoreCell(localGrades[entry.id]?.gk)}</td>
+                        <td className="px-1 py-2.5 text-center text-xs text-gray-500">{fmtScoreCell(localGrades[entry.id]?.ck)}</td>
                         <td className="px-2 py-2.5 text-center text-sm font-bold text-red-400 tabular-nums">{entry.original.he10}</td>
                         <td className="px-2 py-2.5 text-center text-xs font-bold text-red-400">{entry.original.chu}</td>
                         <td className="px-2 py-2.5 text-center text-xs font-bold text-red-400 tabular-nums">{entry.original.he4}</td>
@@ -567,6 +610,15 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
                                   {rtStatus}
                                 </span>
                               )}
+                            </td>
+                            <td className="px-1 py-2.5 text-center">
+                              {canEnterRt ? scoreInput(rtIdx, rt, 'cc') : <span className="text-xs text-gray-400">{fmtScoreCell(rt.cc)}</span>}
+                            </td>
+                            <td className="px-1 py-2.5 text-center">
+                              {canEnterRt ? scoreInput(rtIdx, rt, 'gk') : <span className="text-xs text-gray-400">{fmtScoreCell(rt.gk)}</span>}
+                            </td>
+                            <td className="px-1 py-2.5 text-center">
+                              {canEnterRt ? scoreInput(rtIdx, rt, 'ck') : <span className="text-xs text-gray-400">{fmtScoreCell(rt.ck)}</span>}
                             </td>
                             <td className={`px-2 py-2.5 text-center font-bold text-sm tabular-nums ${retakeGradeColor(rtRes.he10)}`}>
                               {canEnterRt ? (

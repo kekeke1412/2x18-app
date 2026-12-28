@@ -272,7 +272,8 @@ function formatMemberGrades(detailedGrades, rawGrades, smeMap = {}) {
       } else if (g.status === 'Đã học' || g.status === 'Đạt' || g.status === 'Được miễn') {
         const res = calcGradeResult(g);
         const chu = res.chu !== '—' ? res.chu : (g.status === 'Đạt' || g.status === 'Được miễn' ? 'Đạt' : '—');
-        report += `• [ĐÃ HOÀN THÀNH] ${g.subjectName} (${g.code}) - ${g.credits} TC => Hệ 10: ${res.he10} | Chữ: ${chu} | Hệ 4: ${res.he4}\n`;
+        const fmtS = v => (v !== undefined && v !== null && String(v).trim() !== '' ? v : '—');
+        report += `• [ĐÃ HOÀN THÀNH] ${g.subjectName} (${g.code}) - ${g.credits} TC: CC=${fmtS(g.cc)}, GK=${fmtS(g.gk)}, CK=${fmtS(g.ck)} => Hệ 10: ${res.he10} | Chữ: ${chu} | Hệ 4: ${res.he4}\n`;
       }
     });
 

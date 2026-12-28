@@ -35,7 +35,7 @@ export const calcResult = (cc: unknown, gk: unknown, ck: unknown, directHe10?: u
     ? parseFloat(direct.toFixed(1))
     : calculateHe10(clampScore(cc), clampScore(gk), clampScore(ck));
   if (h10 === null) return { he10: '—', chu: '—', he4: '—' };
-  return { he10: h10.toFixed(1), chu: getLetterGrade(h10), he4: getHe4(h10).toFixed(1) };
+  return { he10: h10.toFixed(2), chu: getLetterGrade(h10), he4: getHe4(h10).toFixed(1) };
 };
 
 export const calcGradeResult = (grade: Record<string, any> | undefined) => {
@@ -311,7 +311,7 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
 }
 
 export function exportGradesToCSV(profile: any, grades: Record<string, any> = {}) {
-  const headers = ['STT', 'Mã môn', 'Tên môn', 'Số TC', 'Loại', 'Học kỳ', 'Trạng thái', 'Hệ 10', 'Chữ', 'Hệ 4'];
+  const headers = ['STT', 'Mã môn', 'Tên môn', 'Số TC', 'Loại', 'Học kỳ', 'Trạng thái', 'CC', 'GK', 'CK', 'Hệ 10', 'Chữ', 'Hệ 4'];
   const rows = subjectDatabase.map((sub, i) => {
     const g = grades?.[sub.id] || {};
     let st = g.status || 'Chưa học';
@@ -319,6 +319,9 @@ export function exportGradesToCSV(profile: any, grades: Record<string, any> = {}
     const r = sub.excludeCPA ? { he10: '—', chu: '—', he4: '—' } : calcGradeResult(g);
     return [i + 1, sub.code, sub.name, sub.credits, sub.type,
     g.semester ? `Kỳ ${g.semester}` : '—', st,
+    g.cc !== undefined && g.cc !== null && g.cc !== '' ? g.cc : '—',
+    g.gk !== undefined && g.gk !== null && g.gk !== '' ? g.gk : '—',
+    g.ck !== undefined && g.ck !== null && g.ck !== '' ? g.ck : '—',
     r.he10, r.chu, r.he4];
   });
   const csv = [headers, ...rows].map(r => r.map(c => {

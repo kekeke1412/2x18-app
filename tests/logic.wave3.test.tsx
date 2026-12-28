@@ -66,8 +66,8 @@ describe('Wave 3 — Formulas, Business Logic & Edge Cases (LOG-08..21)', () => 
 
   it('LOG-08: calcResult handles score 0 properly without treating 0 as falsy/missing', () => {
     const res = calcResult(0, 8, 8);
-    // 0*0.2 + 8*0.2 + 8*0.6 = 6.4 -> C
-    expect(res.he10).toBe('6.4');
+    // 0*0.2 + 8*0.2 + 8*0.6 = 6.4 -> 6.40 (C)
+    expect(res.he10).toBe('6.40');
     expect(res.chu).toBe('C');
     expect(res.he4).toBe('2.0');
   });
