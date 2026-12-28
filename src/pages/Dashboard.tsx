@@ -89,6 +89,7 @@ export default function Dashboard() {
 
   const [semesterNames, updateSemesterName] = useSemesterNames(semesterLabels, updateSemesterLabel);
   const [activeTab, setActiveTab] = useState('overview');
+  const [selectedAnalyticsMemberId, setSelectedAnalyticsMemberId] = useState<string | null>(null);
   const [isAiAnalyzing, setIsAiAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<any>(null);
 
@@ -108,6 +109,22 @@ export default function Dashboard() {
   };
 
   const myStats = useMemo(() => computeCPA(myGrades), [myGrades]);
+  const selectedAnalyticsMember = useMemo(() => {
+    if (selectedAnalyticsMemberId) {
+      const found = activeMembers.find((m: any) => m.id === selectedAnalyticsMemberId);
+      if (found) return found;
+    }
+    if (currentUser?.id) {
+      const self = activeMembers.find((m: any) => m.id === currentUser.id);
+      if (self) return self;
+    }
+    return activeMembers[0] || currentUser || null;
+  }, [activeMembers, selectedAnalyticsMemberId, currentUser]);
+
+  const selectedMemberStats = useMemo(() => {
+    if (!selectedAnalyticsMember?.id) return myStats;
+    return computeCPA(allGrades[selectedAnalyticsMember.id] || EMPTY_GRADES);
+  }, [selectedAnalyticsMember?.id, allGrades, myStats]);
   const creditPct = useMemo(
     () => Math.min(100, Math.round((myStats.credits / 133) * 1000) / 10),
     [myStats.credits]
@@ -568,13 +585,32 @@ export default function Dashboard() {
               {isCore ? (
                 <>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <GroupGPACard myGrades={myGrades} allGrades={allGrades} members={activeMembers} />
+                    <GroupGPACard
+                      myGrades={myGrades}
+                      allGrades={allGrades}
+                      members={activeMembers}
+                      selectedMemberId={selectedAnalyticsMember?.id || null}
+                      onSelectMember={(member: any) => setSelectedAnalyticsMemberId(member.id)}
+                    />
                     <LearningProgressCard
                       myGrades={myGrades}
                       allGrades={allGrades}
                       members={activeMembers}
                     />
                   </div>
+                  {selectedAnalyticsMember && (
+                    <SemesterSelector
+                      semGPA={selectedMemberStats.semGPA}
+                      semGPA10={selectedMemberStats.semGPA10}
+                      semesterNames={semesterNames}
+                      updateSemesterName={updateSemesterName}
+                      member={selectedAnalyticsMember}
+                      memberCpa={selectedMemberStats.cpa}
+                      memberCpa10={selectedMemberStats.cpa10}
+                      readOnly
+                      emptyMessage="Thành viên này chưa có dữ liệu GPA theo từng học kỳ."
+                    />
+                  )}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <RadarChartCard myGrades={myGrades} />
                     <GroupVelocityCard allGrades={allGrades} members={activeMembers} />

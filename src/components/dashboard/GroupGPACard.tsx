@@ -26,7 +26,7 @@ export function sortMembersByGpa<T extends { cpa: number; cpa10?: number; rawCpa
   });
 }
 
-export function GroupGPACard({ myGrades, allGrades, members }: any) {
+export function GroupGPACard({ myGrades, allGrades, members, selectedMemberId, onSelectMember }: any) {
   const app: any = useOptionalApp();
   const isCore = Boolean(app?.isCore);
   const patternId = useId().replace(/:/g, '');
@@ -190,15 +190,36 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
         </div>
 
         {isCore && memberCPAs.length > 0 && (
-          <div className="mt-4 pt-4 border-t border-[var(--border-default)] space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-            <div className="text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2">
-              Danh sách GPA nhóm (Core Team)
+          <div className="mt-4 pt-4 border-t border-[var(--border-default)] space-y-1.5 max-h-56 overflow-y-auto pr-1 custom-scrollbar">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">
+                Danh sách GPA nhóm (Core Team)
+              </div>
+              {onSelectMember && (
+                <span className="text-[10px] text-[var(--text-muted)]">
+                  Bấm tên xem đồ thị kỳ
+                </span>
+              )}
             </div>
-            {memberCPAs.map((m: any, i: number) => (
-                <div key={m.id} className="flex items-center gap-2">
-                  <span className="text-[10px] text-[var(--text-muted)] w-4 tabular-nums">{i + 1}.</span>
+            {memberCPAs.map((m: any, i: number) => {
+              const isSelected = Boolean(selectedMemberId && selectedMemberId === m.id);
+              const rowClass = `w-full flex items-center gap-2 px-2 py-1.5 rounded-xl border text-left transition-colors ${
+                onSelectMember ? 'cursor-pointer' : ''
+              } ${
+                isSelected
+                  ? 'bg-[#4285F4]/12 border-[#4285F4]/40'
+                  : 'border-transparent hover:bg-[var(--bg-subtle)]'
+              }`;
+
+              const content = (
+                <>
+                  <span className="text-[10px] text-[var(--text-muted)] w-4 tabular-nums shrink-0">{i + 1}.</span>
                   <UserAvatar user={m} size={22} />
-                  <span className="text-xs text-[var(--text-secondary)] flex-1 truncate">
+                  <span
+                    className={`text-xs flex-1 truncate ${
+                      isSelected ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
                     {(m.fullName || '').split(' ').slice(-2).join(' ')}
                   </span>
                   <div className="text-right leading-tight">
@@ -209,14 +230,31 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
                       Hệ 10: {m.cpa10.toFixed(2)}
                     </div>
                   </div>
-                  <div className="w-16 h-1.5 bg-[var(--bg-subtle)] rounded-full overflow-hidden">
+                  <div className="w-16 h-1.5 bg-[var(--bg-subtle)] rounded-full overflow-hidden shrink-0">
                     <div
                       className="h-full rounded-full bg-[#4285F4]"
                       style={{ width: `${(m.cpa / 4) * 100}%` }}
                     />
                   </div>
+                </>
+              );
+
+              return onSelectMember ? (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onSelectMember(m)}
+                  aria-pressed={isSelected}
+                  className={rowClass}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div key={m.id} className={rowClass}>
+                  {content}
                 </div>
-              ))}
+              );
+            })}
           </div>
         )}
 

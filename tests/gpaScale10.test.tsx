@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { calcGpaStats } from '../src/utils/gradeUtils';
 import { computeCPA } from '../src/utils/dashboardUtils';
 import { subjectDatabase } from '../src/data';
@@ -108,5 +108,55 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     expect(text).toContain('Hệ 10: 8.20');
     // Quang Minh (8.40) must appear before Văn An (8.00) in the Core Team ranking list
     expect(text.indexOf('Quang Minh')).toBeLessThan(text.indexOf('Văn An'));
+  });
+
+  it('switches per-member semester GPA chart when clicking a member in GroupGPACard ranking', () => {
+    const gradesAn = {
+      [subA.id]: { status: 'Đã học', semester: '1', cc: 8.0, gk: 8.0, ck: 8.0 },
+    };
+    const gradesMinh = {
+      [subA.id]: { status: 'Đã học', semester: '1', cc: 9.2, gk: 9.2, ck: 9.2 },
+      [subB.id]: { status: 'Đã học', semester: '2', cc: 8.6, gk: 8.6, ck: 8.6 },
+    };
+    const members = [
+      { id: 'u1', fullName: 'Nguyễn Văn An', status: 'active' },
+      { id: 'u2', fullName: 'Trần Quang Minh', status: 'active' },
+    ];
+    const allGrades: Record<string, any> = { u1: gradesAn, u2: gradesMinh };
+
+    function AnalyticsHarness() {
+      const [selectedId, setSelectedId] = React.useState('u1');
+      const selected = members.find(m => m.id === selectedId) || members[0];
+      const stats = computeCPA(allGrades[selected.id]);
+      return (
+        <>
+          <GroupGPACard
+            myGrades={gradesAn}
+            allGrades={allGrades}
+            members={members}
+            selectedMemberId={selected.id}
+            onSelectMember={(m: any) => setSelectedId(m.id)}
+          />
+          <SemesterSelector
+            semGPA={stats.semGPA}
+            semGPA10={stats.semGPA10}
+            semesterNames={{ '1': 'HKI 2025–26', '2': 'HKII 2025–26' }}
+            member={selected}
+            memberCpa={stats.cpa}
+            memberCpa10={stats.cpa10}
+            readOnly
+            emptyMessage="Không có dữ liệu"
+          />
+        </>
+      );
+    }
+
+    render(<AnalyticsHarness />);
+    expect(screen.getByText('GPA theo học kỳ · Nguyễn Văn An')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Quang Minh/i }));
+    expect(screen.getByText('GPA theo học kỳ · Trần Quang Minh')).toBeTruthy();
+    expect(screen.getByText('Hệ 10: 9.20')).toBeTruthy();
+    expect(screen.getByText('Hệ 10: 8.60')).toBeTruthy();
   });
 });
