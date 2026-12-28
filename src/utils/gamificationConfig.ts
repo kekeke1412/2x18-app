@@ -41,13 +41,8 @@ export const RANKS: RankTier[] = [
 export const POINT_VALUES = {
   UPLOAD_DOC: 1000,
   REPORT_APPROVED: 1000,
-  CREATE_VOCAB_SET: 500,
-  QUIZ_PERFECT: 1000,
-  VOCAB_MASTERED: 500,
-  ATTENDANCE_CHECKIN: 500,
   TASK_ON_TIME: 500,
   TASK_LATE: -2000,
-  VOTE_PARTICIPATE: 200,
 } as const;
 
 export interface PointRuleEntry {
@@ -63,11 +58,6 @@ export interface PointRuleEntry {
 export const GAMIFICATION_RULES: PointRuleEntry[] = [
   { key: 'UPLOAD_DOC',         pts: '+1,000', amount: POINT_VALUES.UPLOAD_DOC,         icon: '📄', action: 'Upload tài liệu môn học',                  note: 'Cộng khi đăng tài liệu mới' },
   { key: 'REPORT_APPROVED',    pts: '+1,000', amount: POINT_VALUES.REPORT_APPROVED,    icon: '📊', action: 'Báo cáo tổng kết được phê duyệt',          note: 'Chỉ cộng 1 lần sau khi duyệt; trừ lại nếu xóa' },
-  { key: 'QUIZ_PERFECT',       pts: '+1,000', amount: POINT_VALUES.QUIZ_PERFECT,       icon: '💯', action: 'Hoàn thành Quiz đạt 100%',                 note: 'Thưởng tối đa 1 lần / học phần' },
-  { key: 'CREATE_VOCAB_SET',   pts: '+500',   amount: POINT_VALUES.CREATE_VOCAB_SET,   icon: '📚', action: 'Tạo học phần Vocabulary mới',              note: 'Cộng khi tạo học phần mới' },
-  { key: 'VOCAB_MASTERED',     pts: '+500',   amount: POINT_VALUES.VOCAB_MASTERED,     icon: '🧠', action: 'Đạt cấp độ "Nhớ sâu" (Lv 6) cho 1 từ',     note: 'Thưởng duy nhất 1 lần / từ' },
-  { key: 'ATTENDANCE_CHECKIN', pts: '+500',   amount: POINT_VALUES.ATTENDANCE_CHECKIN, icon: '✅', action: 'Điểm danh buổi họp nhóm',                  note: '1 lần / buổi; trừ lại nếu hủy điểm danh' },
   { key: 'TASK_ON_TIME',       pts: '+500',   amount: POINT_VALUES.TASK_ON_TIME,       icon: '⏰', action: 'Hoàn thành task đúng hạn',                 note: '1 lần / task (trước hoặc trong ngày hạn chót)' },
-  { key: 'VOTE_PARTICIPATE',   pts: '+200',   amount: POINT_VALUES.VOTE_PARTICIPATE,   icon: '🗳️', action: 'Tham gia bình chọn nhóm',                  note: '1 lần / bình chọn; trừ lại nếu rút phiếu' },
   { key: 'TASK_LATE',          pts: '-2,000', amount: POINT_VALUES.TASK_LATE,          icon: '⏱️', action: 'Hoàn thành task sau hạn chót (trễ hạn)',   note: 'Áp dụng khi hoàn thành task đã quá deadline' },
 ];

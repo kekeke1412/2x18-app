@@ -1,8 +1,8 @@
 // src/pages/Notifications.jsx
 import React, { useState } from 'react';
 import {
-  Bell, BellOff, BellRing, CheckCheck, FileText, Users, Calendar,
-  Settings, Clipboard, BookOpen, Map
+  Bell, BellOff, BellRing, CheckCheck, FileText, Users,
+  Settings, Clipboard, BookOpen
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -13,12 +13,9 @@ import { showNotification, requestNotificationPermission } from '../services/not
 const typeIcon = {
   task:     { icon: Clipboard,  color: 'text-red-400',    bg: 'bg-red-500/10',    label: 'Task'       },
   sme:      { icon: FileText,   color: 'text-blue-400',   bg: 'bg-blue-500/10',   label: 'Tài liệu'   },
-  vote:     { icon: Bell,       color: 'text-purple-400', bg: 'bg-purple-500/10', label: 'Bình chọn'  },
   system:   { icon: Settings,   color: 'text-gray-400',   bg: 'bg-gray-500/10',   label: 'Hệ thống'   },
-  calendar: { icon: Calendar,   color: 'text-green-400',  bg: 'bg-green-500/10',  label: 'Lịch họp'   },
   member:   { icon: Users,      color: 'text-yellow-400', bg: 'bg-yellow-500/10', label: 'Thành viên' },
   subject:  { icon: BookOpen,   color: 'text-cyan-400',   bg: 'bg-cyan-500/10',   label: 'Môn học'    },
-  roadmap:  { icon: Map,        color: 'text-orange-400', bg: 'bg-orange-500/10', label: 'Lộ trình'   },
   report:   { icon: FileText,   color: 'text-teal-400',   bg: 'bg-teal-500/10',   label: 'Báo cáo'    },
 };
 
@@ -66,7 +63,7 @@ function NotifPermissionBanner() {
         ) : (
           <>
             <p className="text-xs font-bold text-blue-300">Bật thông báo thiết bị</p>
-            <p className="text-[10px] text-gray-500 mt-0.5">Nhận thông báo task, bình chọn và buổi họp khi ứng dụng đang mở. Khi đóng ứng dụng, dùng nhắc nhở của Google Calendar.</p>
+            <p className="text-[10px] text-gray-500 mt-0.5">Nhận thông báo task, tài liệu và báo cáo khi ứng dụng đang mở.</p>
             <button onClick={request}
               className="mt-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold rounded-lg transition-all">
               Cho phép thông báo
@@ -94,8 +91,7 @@ export default function Notifications() {
 
   const typeFilters = [
     ['all','Tất cả'], ['unread','Chưa đọc'],
-    ['task','Task'], ['vote','Bình chọn'],
-    ['calendar','Lịch họp'], ['sme','Tài liệu'], ['report','Báo cáo'], ['member','Thành viên'],
+    ['task','Task'], ['sme','Tài liệu'], ['report','Báo cáo'], ['member','Thành viên'],
   ];
   const filtered = filter === 'all' ? notifications
     : filter === 'unread' ? notifications.filter(n => !n.read)

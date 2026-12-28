@@ -89,20 +89,10 @@ describe('Wave 4 — UI, Light Mode, Top Layer Dialogs & Mobile Ergonomics (UI-0
     expect(gamifSrc).toContain('<GlassDialog');
   });
 
-  it('UI-06, UI-12, UI-13: Subjects SME row wraps, Voting uses responsive grid, Calendar clamps popup & drops bg-[#0e0e0e]', () => {
+  it('UI-06: Subjects SME row wraps cleanly on mobile', () => {
     const subjectsSrc = fs.readFileSync(path.resolve('src/pages/Subjects.tsx'), 'utf8');
     expect(subjectsSrc).toContain('flex flex-wrap items-center justify-between gap-2 mt-3');
     expect(subjectsSrc).toContain('min-w-0 flex-1 max-w-full truncate');
-
-    const votingSrc = fs.readFileSync(path.resolve('src/pages/Voting.tsx'), 'utf8');
-    expect(votingSrc).toContain('grid-cols-1 sm:grid-cols-2');
-    expect(votingSrc).toContain('<GlassDialog');
-
-    const calSrc = fs.readFileSync(path.resolve('src/pages/CalendarPage.tsx'), 'utf8');
-    expect(calSrc).not.toContain('bg-[#0e0e0e]');
-    expect(calSrc).toContain('Math.max(8, Math.min(popup.y');
-    expect(calSrc).toContain('Math.max(8, Math.min(popup.x');
-    expect(calSrc).toContain('<GlassDialog');
   });
 
   it('UI-04: AIChatbot closes on Escape key and preserves user-bubble contrast class', async () => {
@@ -126,11 +116,7 @@ describe('Wave 4 — UI, Light Mode, Top Layer Dialogs & Mobile Ergonomics (UI-0
     vi.doMock('../src/hooks/useDomainQueries', () => ({
       useMembers: () => ({ data: [] }),
       useTasks: () => ({ data: [] }),
-      useCalEvents: () => ({ data: [] }),
-      useAttendance: () => ({ data: [] }),
       useContributions: () => ({ data: {} }),
-      useVocab: () => ({ data: {} }),
-      useUserVocab: () => ({ data: {} }),
       useDocs: () => ({ data: {} }),
       useSmeMap: () => ({ data: {} }),
       useReports: () => ({ data: [] }),

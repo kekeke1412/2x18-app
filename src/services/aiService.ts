@@ -334,7 +334,7 @@ function formatMemberTasks(myTasks) {
 
 // ── Helper: Định dạng Báo cáo Toàn Nhóm cho Core ────────────────────────────
 function formatCoreGroupReport(data) {
-  const { members = [], allGrades = {}, allTasks = [], attendance = [], contributions = {}, smeMap = {}, reports = [] } = data;
+  const { members = [], allGrades = {}, allTasks = [], contributions = {}, smeMap = {}, reports = [] } = data;
 
   let res = `=== BÁO CÁO CHIẾN LƯỢC TOÀN ĐOÀN 2X18 (CORE LEVEL) ===\n`;
   res += `- Quy mô nhân sự: ${members.length} thành viên đang hoạt động.\n\n`;
@@ -454,28 +454,7 @@ function formatCoreGroupReport(data) {
     res += `   • ${m.fullName}: ${activeCnt} task đang làm${lateCnt > 0 ? ` (⚠️ ${lateCnt} task trễ)` : ''}\n`;
   });
 
-  res += `\n3. TÌNH TRẠNG CHUYÊN CẦN TOÀN NHÓM:\n`;
-  const totalSessions = attendance.length;
-  if (totalSessions === 0) {
-    res += `(Chưa có dữ liệu điểm danh)\n`;
-  } else {
-    res += `- Tổng số buổi sinh hoạt/họp: ${totalSessions} buổi\n`;
-    const lowAttendance = [];
-    members.forEach(m => {
-      const presentCount = attendance.filter(s => (s.present || []).includes(m.id)).length;
-      const rate = Math.round((presentCount / totalSessions) * 100);
-      if (rate < 75) {
-        lowAttendance.push(`${m.fullName} (${rate}% - Tham gia ${presentCount}/${totalSessions} buổi)`);
-      }
-    });
-    if (lowAttendance.length > 0) {
-      res += `- ⚠️ Thành viên chuyên cần thấp (< 75%): ${lowAttendance.join(', ')}\n`;
-    } else {
-      res += `- 🟢 Tinh thần chuyên cần của toàn đội rất tốt (≥ 75%).\n`;
-    }
-  }
-
-  res += `\n4. BẢNG PHÂN CÔNG SME (CHỦ TRÌ MÔN HỌC):\n`;
+  res += `\n3. BẢNG PHÂN CÔNG SME (CHỦ TRÌ MÔN HỌC):\n`;
   const smeList = Object.entries(smeMap);
   if (smeList.length > 0) {
     smeList.forEach(([subId, smeName]) => {
@@ -486,7 +465,7 @@ function formatCoreGroupReport(data) {
     res += `(Chưa cấu hình SME môn học)\n`;
   }
 
-  res += `\n5. ĐÓNG GÓP & BÁO CÁO:\n`;
+  res += `\n4. ĐÓNG GÓP & BÁO CÁO:\n`;
   const topContributions = (Object.entries(contributions) as Array<[string, any]>)
     .map(([uid, pts]) => ({ name: members.find(m => m.id === uid)?.fullName || 'Ẩn danh', pts: Number(pts) || 0 }))
     .sort((a, b) => b.pts - a.pts)
@@ -516,11 +495,7 @@ export async function chatWithAI(
     rawGrades,
     myTasks,
     smeMap,
-    attendanceRate = 100,
-    attendanceSummary = {},
-    vocabStats = {},
     points = 0,
-    upcomingEvents = [],
   } = context;
   const myGradesEnriched = context.myGradesEnriched || context.detailedGrades || [];
   const userName = currentUser?.fullName || 'bạn';
@@ -532,9 +507,6 @@ export async function chatWithAI(
   const personalSummary = [
     `- Họ tên: ${userName} | MSSV: ${context.mssv || currentUser?.mssv || 'N/A'}`,
     `- Điểm cống hiến: ${points} điểm`,
-    `- Chuyên cần: ${attendanceRate}% (${attendanceSummary.attended || 0}/${attendanceSummary.total || 0} buổi tham gia)`,
-    `- Từ vựng Flashcard: Đã thuộc ${vocabStats.learnedWords || 0} từ (trên ${vocabStats.totalSets || 0} bộ)`,
-    `- Sự kiện / Lịch sắp tới: ${upcomingEvents.map(e => `${e.title} (${e.date})`).join(', ') || 'Không có'}`,
     '',
     personalGradesText,
     personalTasksText,
@@ -609,14 +581,11 @@ export async function reviewReport(reportContent, authorName) {
 }
 
 // ── analyzeEarlyWarning (Core only — enforced on server via taskType: 'early_warning') ──
-export async function analyzeEarlyWarning(members, attendance, tasks, allGrades = {}) {
+export async function analyzeEarlyWarning(members, tasks, allGrades = {}) {
   const memberStats = members.map(m => {
     const memberTasks = tasks.filter(t => t.userId === m.id || t.assignees?.includes(m.id));
     const doneTasks = memberTasks.filter(t => t.done).length;
     const overdueTasks = memberTasks.filter(t => !t.done && daysDiff(t.deadline) < 0).length;
-
-    const presentCount = attendance.filter(s => (s.present || []).includes(m.id)).length;
-    const attRate = attendance.length ? Math.round((presentCount / attendance.length) * 100) : 100;
 
     const userGrades = allGrades[m.id] || {};
     const stats = calcGpaStats(userGrades);
@@ -626,7 +595,6 @@ export async function analyzeEarlyWarning(members, attendance, tasks, allGrades 
       role: m.role,
       cpa: stats.cpa,
       failedCoursesCount: (stats.failed || []).length,
-      attendanceRate: attRate,
       activeTasks: memberTasks.length - doneTasks,
       overdueTasks,
     };

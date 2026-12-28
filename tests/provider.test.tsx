@@ -63,7 +63,7 @@ it('subscribes once, never writes on snapshots, and accepts remote deletion', as
 it('clears reports and private collections on sign out', () => {
   render(<AppProvider><Probe /></AppProvider>);
   act(() => { mock.auth.currentUser = null; mock.authCallback(null); });
-  expect(mock.api.currentUser).toBeNull(); expect(mock.api.reports).toEqual([]); expect(mock.api.vocab).toEqual({});
+  expect(mock.api.currentUser).toBeNull(); expect(mock.api.reports).toEqual([]); expect(mock.api.docs).toEqual({});
   expect([...mock.listeners.values()].every(set => set.size === 0)).toBe(true);
 });
 it('shows a consent dialog, opens Google only on click, caches token and prompts again when forced', async () => {
@@ -91,7 +91,7 @@ it('keeps a failed popup recoverable and cancellation resolves the waiting opera
   expect(await pending!).toBeNull();
 });
 
-it.each(['Dashboard', 'Profile', 'Subjects', 'Tasks', 'Roadmap', 'CalendarPage', 'Voting', 'Notifications', 'Attendance', 'Gamification', 'Trash', 'Reports', 'Vocab', 'FlashcardSet'])('renders %s with authenticated empty collections without writes', async page => {
+it.each(['Dashboard', 'Profile', 'Subjects', 'Tasks', 'Notifications', 'Gamification', 'Trash', 'Reports'])('renders %s with authenticated empty collections without writes', async page => {
   const Page = (await import(`../src/pages/${page}.tsx`)).default;
   const mounted = render(<MemoryRouter><AppProvider><Page /></AppProvider></MemoryRouter>);
   expect(mounted.container.textContent?.length).toBeGreaterThan(0);

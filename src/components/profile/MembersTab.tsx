@@ -3,8 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, Trash2, Edit3, X, Save, Clock, Check, Users, LayoutGrid, List, Download, Search, Eye } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { roleLabel, getInitials, toDisplay, safeExternalUrl } from '../../utils/stringUtils';
-import { computeUserVocabLevels } from '../../utils/vocabProgress';
-import { useUserVocab, useQuizHistory, useVocab } from '../../hooks/useDomainQueries';
 import { ETHNICITIES, BLOOD_TYPES, PROVINCES } from '../../constants/profileConstants';
 import { ProfileForm } from './ProfileForm';
 import { GradesTable } from './GradesTable';
@@ -126,18 +124,7 @@ function MemberDetail({ member, onBack, canEdit }) {
 }
 
 function MemberCard({ member, onClick, index }) {
-  const { isCore, isSuperAdmin } = useApp();
-  const { data: userVocab = {} } = useUserVocab();
-  const { data: quizHistory = {} } = useQuizHistory();
-  const { data: vocab = {} } = useVocab();
   const rl = roleLabel(member.role);
-
-  const totalLearned = computeUserVocabLevels(userVocab[member.id], vocab)[6] || 0;
-
-  const history = quizHistory[member.id] || [];
-  const avgScore = history.length > 0
-    ? Math.round(history.reduce((a, b) => a + b.percentage, 0) / history.length)
-    : 0;
 
   return (
     <motion.button
@@ -162,19 +149,6 @@ function MemberCard({ member, onClick, index }) {
         <span className={`text-[10px] font-bold px-2 py-1 rounded-lg shrink-0 ${rl.cls}`}>{rl.text}</span>
         <Eye className="w-4 h-4 text-gray-700 group-hover:text-blue-400 shrink-0 transition-colors" />
       </div>
-
-      {(isCore || isSuperAdmin) && (
-        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-800/40">
-          <div className="bg-blue-600/5 border border-blue-500/10 rounded-xl px-3 py-2 flex flex-col">
-            <span className="text-[8px] font-black text-blue-500 uppercase tracking-widest">Từ vựng</span>
-            <span className="text-xs font-black text-gray-300">Thuộc {totalLearned} từ</span>
-          </div>
-          <div className="bg-purple-600/5 border border-purple-500/10 rounded-xl px-3 py-2 flex flex-col">
-            <span className="text-[8px] font-black text-purple-500 uppercase tracking-widest">Quiz TB</span>
-            <span className="text-xs font-black text-gray-300">{avgScore}% chính xác</span>
-          </div>
-        </div>
-      )}
     </motion.button>
   );
 }

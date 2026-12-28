@@ -3,66 +3,6 @@ import { checkGoogleResponse } from './googleErrors.js';
 import { validateUploadFile } from '../utils/fileValidation';
 
 /**
- * Tạo sự kiện trên Google Calendar, có tùy chọn sinh link Google Meet.
- */
-export async function createCalendarEvent(token, { title, description, date, startTime, endTime, createMeetLink, reminderMinutes = 0 }: any) {
-  const startDateTime = new Date(`${date}T${startTime}:00+07:00`).toISOString();
-  let endDateTime = '';
-  if (endTime) {
-    endDateTime = new Date(`${date}T${endTime}:00+07:00`).toISOString();
-  } else {
-    const end = new Date(`${date}T${startTime}:00+07:00`);
-    end.setHours(end.getHours() + 1);
-    endDateTime = end.toISOString();
-  }
-
-  if (new Date(endDateTime) <= new Date(startDateTime)) throw new Error('Giờ kết thúc phải sau giờ bắt đầu.');
-
-  const event: Record<string, any> = {
-    summary: title,
-    description: description || '',
-    start: { dateTime: startDateTime, timeZone: 'Asia/Ho_Chi_Minh' },
-    end: { dateTime: endDateTime, timeZone: 'Asia/Ho_Chi_Minh' },
-    reminders: reminderMinutes
-      ? {
-          useDefault: false,
-          overrides: [
-            { method: 'popup', minutes: reminderMinutes },
-            { method: 'email', minutes: reminderMinutes },
-          ],
-        }
-      : { useDefault: true },
-  };
-
-  if (createMeetLink) {
-    event.conferenceData = {
-      createRequest: {
-        requestId: crypto.randomUUID(),
-        conferenceSolutionKey: { type: 'hangoutsMeet' }
-      }
-    };
-  }
-
-  const response = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(event)
-  });
-
-  await checkGoogleResponse(response, 'Lỗi khi tạo sự kiện Calendar');
-
-  const data = await response.json();
-  return {
-    eventId: data.id,
-    htmlLink: data.htmlLink,
-    meetLink: data.hangoutLink || null,
-  };
-}
-
-/**
  * Upload file lên Google Drive, tự động gom vào thư mục `folderName`.
  * - Kiểm tra định dạng whitelist và giới hạn dung lượng ≤ 25 MB trước khi đọc tệp (SEC-08).
  * - Khi `options.makePublic === true` (mặc định cho tài liệu công khai): bật quyền xem qua link (`type: 'anyone'`).

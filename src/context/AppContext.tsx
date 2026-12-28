@@ -6,15 +6,14 @@ import { ref, get, set, update, onValue, runTransaction, query, orderByChild, eq
 import { signOut, GoogleAuthProvider, signInWithPopup, reauthenticateWithPopup, onAuthStateChanged } from 'firebase/auth';
 import { store } from '../services/firebaseStore';
 import { toArray, safeKey, personalNotifications } from '../services/dataStore.js';
-import { showNotification, syncAllReminders } from '../services/notificationService';
-import { safeExternalUrl, daysDiffLocal, localDateStr } from '../utils/stringUtils';
+import { showNotification } from '../services/notificationService';
+import { safeExternalUrl, daysDiffLocal } from '../utils/stringUtils';
 import { POINT_VALUES } from '../utils/gamificationConfig';
 import {
   pickPublicMemberFields,
   pickPrivateMemberFields,
   stripImmutableSelfFields,
   mergeMemberSources,
-  toIdList,
   clearLocalAiChatCaches,
 } from '../utils/memberPrivacy';
 import GlassDialog from '../components/ui/GlassDialog';
@@ -23,7 +22,7 @@ export const uid = () => crypto.randomUUID();
 export const toArr = toArray;
 const AppContext = createContext<AppContextValue | null>(null);
 const EMPTY: Record<string, any> = {};
-const initialData = () => ({ members: [] as any[], grades: {} as Record<string, any>, tasks: [] as any[], smeMap: {} as Record<string, any>, subjectTasks: {} as Record<string, any>, subjectComments: {} as Record<string, any>, calEvents: [] as any[], roadmap: [] as any[], votes: [] as any[], notifications: [] as any[], attendance: [] as any[], docs: {} as Record<string, any>, contributions: {} as Record<string, any>, auditLogs: [] as any[], semesterLabels: {} as Record<string, any>, vocab: {} as Record<string, any>, userVocab: {} as Record<string, any>, quizHistory: {} as Record<string, any>, trash: [] as any[], reports: [] as any[] });
+const initialData = () => ({ members: [] as any[], grades: {} as Record<string, any>, tasks: [] as any[], smeMap: {} as Record<string, any>, subjectTasks: {} as Record<string, any>, subjectComments: {} as Record<string, any>, notifications: [] as any[], docs: {} as Record<string, any>, contributions: {} as Record<string, any>, auditLogs: [] as any[], semesterLabels: {} as Record<string, any>, trash: [] as any[], reports: [] as any[] });
 const grouped = v => Object.fromEntries(Object.entries(v || {}).map(([key, items]) => [key, toArr(items)]));
 const mergeDocsMaps = (pubMap, privMap) => {
   const keys = new Set([...Object.keys(pubMap || {}), ...Object.keys(privMap || {})]);
@@ -41,17 +40,12 @@ const mergeDocsMaps = (pubMap, privMap) => {
 const commonSubscriptions: Array<[string, string, ((v: any) => any)?]> = [
   ['2x18_sme', 'smeMap'],
   ['2x18_tasks', 'tasks', toArr],
-  ['2x18_events', 'calEvents', toArr],
-  ['2x18_roadmap', 'roadmap', v => toArr(v).map(y => ({ ...y, events: toArr(y.events) }))],
-  ['2x18_votes', 'votes', v => toArr(v).map(vote => ({ ...vote, options: toArr(vote.options).map(o => ({ ...o, votes: toIdList(o.votes) })) }))],
   ['2x18_notifs', 'notifications', toArr],
-  ['2x18_attendance', 'attendance', v => toArr(v).map(s => ({ ...s, present: toIdList(s.present) }))],
   ['2x18_contributions', 'contributions'],
   ['2x18_audit', 'auditLogs', toArr],
   ['2x18_subject_tasks', 'subjectTasks', grouped],
   ['2x18_subject_comments', 'subjectComments', grouped],
   ['2x18_semester_labels', 'semesterLabels'],
-  ['2x18_vocab', 'vocab'],
 ];
 
 const transformTrash = v => toArr(v).map(t => ({
@@ -339,24 +333,8 @@ export function AppProvider({ children }) {
             docsSources.priv = snapshot.val() || {};
             setData(previous => ({ ...previous, docs: mergeDocsMaps(docsSources.pub, docsSources.priv) }));
           }, () => { /* Empty or unmigrated */ }));
-
-          phase2Unsubs.push(onValue(ref(db, '2x18_user_vocab'), snapshot => {
-            if (version !== generation) return;
-            setData(previous => ({ ...previous, userVocab: snapshot.val() || {} }));
-            clearError('userVocab');
-          }, error => {
-            if (version === generation) setError('userVocab', error.message);
-          }));
-
-          phase2Unsubs.push(onValue(ref(db, '2x18_quiz_history'), snapshot => {
-            if (version !== generation) return;
-            setData(previous => ({ ...previous, quizHistory: grouped(snapshot.val()) }));
-            clearError('quizHistory');
-          }, error => {
-            if (version === generation) setError('quizHistory', error.message);
-          }));
         } else {
-          // Regular member: NEVER subscribe to 2x18_trash, full 2x18_members_private, or other users' grades/vocab/quiz
+          // Regular member: NEVER subscribe to 2x18_trash, full 2x18_members_private, or other users' grades
           setData(previous => ({ ...previous, trash: [] }));
           clearError('trash');
 
@@ -401,22 +379,6 @@ export function AppProvider({ children }) {
               ready('2x18_reports');
             }));
           }
-
-          phase2Unsubs.push(onValue(ref(db, `2x18_user_vocab/${safeKey(resolvedMemberId)}`), snapshot => {
-            if (version !== generation) return;
-            setData(previous => ({ ...previous, userVocab: { [resolvedMemberId]: snapshot.val() || {} } }));
-            clearError('userVocab');
-          }, error => {
-            if (version === generation) setError('userVocab', error.message);
-          }));
-
-          phase2Unsubs.push(onValue(ref(db, `2x18_quiz_history/${safeKey(resolvedMemberId)}`), snapshot => {
-            if (version !== generation) return;
-            setData(previous => ({ ...previous, quizHistory: { [resolvedMemberId]: toArr(snapshot.val()) } }));
-            clearError('quizHistory');
-          }, error => {
-            if (version === generation) setError('quizHistory', error.message);
-          }));
 
           syncMemberPrivDocListeners(member);
         }
@@ -524,7 +486,6 @@ export function AppProvider({ children }) {
   };
   const patch = (collection, id, fields, field = 'id') => store.change(collection, id, item => ({ ...item, ...fields, [field]: item[field] }), field);
   const trash = (collection, id, type, meta = {}, field = 'id') => store.moveToTrash(collection, id, type, meta, actor(), field);
-  const roadmapPath = async year => (await store.locate('2x18_roadmap', year, 'year')).path;
 
   const syncMemberSplit = async (memberId, mergedRecord, privateUid = memberId) => {
     const publicRecord = pickPublicMemberFields({ ...mergedRecord, id: mergedRecord.id || memberId });
@@ -553,7 +514,7 @@ export function AppProvider({ children }) {
     if (googleDialog?.busy) return;
     if (!auth.currentUser) { finishGoogle(null); toast('Vui lòng đăng nhập lại.', 'error'); return; }
     const provider = new GoogleAuthProvider();
-    provider.addScope('https://www.googleapis.com/auth/calendar.events'); provider.addScope('https://www.googleapis.com/auth/drive.file');
+    provider.addScope('https://www.googleapis.com/auth/drive.file');
     provider.setCustomParameters({ prompt: 'consent', login_hint: auth.currentUser.email || '' });
     setGoogleDialog({ busy: true, error: '' });
     try {
@@ -782,61 +743,6 @@ export function AppProvider({ children }) {
   });
   const addSubjectComment = (sid, text) => perform(`comment:${sid}`, () => store.add(`2x18_subject_comments/${safeKey(sid)}`, { id: uid(), authorId: actor().id, user: actor().fullName, text, time: new Date().toLocaleTimeString('vi'), date: new Date().toLocaleDateString('vi-VN') }));
   const setSme = ({ subjectId, userId }) => perform(`sme:${subjectId}`, () => { core(); return set(ref(db, `2x18_sme/${safeKey(subjectId)}`), userId); }, 'Đã cập nhật SME!');
-  const addEvent = event => perform(payloadKey('addEvent', event), () => store.add('2x18_events', { ...event, id: uid(), createdBy: actor().id }));
-  const editEvent = event => perform(`event:${event.id}`, () => patch('2x18_events', event.id, event));
-  const deleteEvent = id => perform(`event:${id}`, () => trash('2x18_events', id, 'event'), 'Đã chuyển vào thùng rác.');
-  const updateRoadmap = ({ year, eventId, field, value }) => perform(`roadmap:${year}:${eventId}`, async () => { core(); return patch(`${await roadmapPath(year)}/events`, eventId, { [safeKey(field)]: value }); });
-  const addRoadmapEvent = ({ year, event }) => perform(`addRoadmap:${year}`, async () => { core(); return store.add(`${await roadmapPath(year)}/events`, { ...event, id: uid() }); });
-  const delRoadmapEvent = ({ year, eventId }) => perform(`roadmap:${year}:${eventId}`, async () => { core(); return trash(`${await roadmapPath(year)}/events`, eventId, 'roadmapEvent', { year }); }, 'Đã chuyển vào thùng rác.');
-  const addRoadmapYear = year => perform(`year:${year}`, async () => {
-    core();
-    const existing = toArr((await get(ref(db, '2x18_roadmap'))).val()).some(item => String(item.year) === String(year));
-    if (existing) throw new Error('Năm học này đã tồn tại.');
-    return store.add('2x18_roadmap', { year, events: {} }, 'year');
-  });
-  const deleteRoadmapYear = year => perform(`year:${year}`, () => { core(); return trash('2x18_roadmap', year, 'roadmapYear', {}, 'year'); }, 'Đã chuyển cả năm và các sự kiện vào thùng rác.');
-  const addVote = vote => perform(payloadKey('addVote', vote), async () => {
-    core();
-    const normalizedOptions = Object.fromEntries(
-      toArr(vote.options).map(opt => {
-        const optId = opt.id || uid();
-        return [safeKey(optId), { ...opt, id: optId, votes: {} }];
-      })
-    );
-    await store.add('2x18_votes', { ...vote, id: uid(), options: normalizedOptions });
-    await secondary(() => notify(`🗳️ Bình chọn mới: ${vote.title}`, 'vote', '/voting'));
-  });
-  const castVote = ({ voteId, optionId, userId, multiSelect }) => perform(`vote:${voteId}`, async () => {
-    if (userId !== actor().id) throw new Error('Không thể bình chọn thay người khác.');
-    const { path, data: vote } = await store.locate('2x18_votes', voteId);
-    if (vote.closed) throw new Error('Bình chọn đã đóng.');
-    if (vote.deadline && new Date(vote.deadline).getTime() <= Date.now()) throw new Error('Bình chọn đã hết hạn.');
-    const optionEntries = Object.entries(vote.options || {}) as Array<[string, any]>;
-    const participatedBefore = optionEntries.some(([, opt]) => toIdList(opt?.votes).includes(userId));
-    const updates = {};
-    let participatedAfter = false;
-    for (const [optKey, opt] of optionEntries) {
-      if (!opt) continue;
-      const voters = toIdList(opt.votes);
-      const isChosen = opt.id === optionId;
-      const currentlyVoted = voters.includes(userId);
-      const shouldVote = !multiSelect ? isChosen : (isChosen ? !currentlyVoted : currentlyVoted);
-      if (shouldVote) participatedAfter = true;
-      if (shouldVote !== currentlyVoted) {
-        updates[`${path}/options/${safeKey(optKey)}/votes/${safeKey(userId)}`] = shouldVote ? true : null;
-      }
-    }
-    if (Object.keys(updates).length) await update(ref(db), updates);
-    if (participatedBefore !== participatedAfter) await secondary(() => points(userId, participatedAfter ? 200 : -200));
-  }, 'Đã ghi nhận bình chọn!');
-  const closeVote = id => perform(`vote:${id}`, () => { core(); return patch('2x18_votes', id, { closed: true }); });
-  const addVoteOption = ({ voteId, text }) => perform(`vote:${voteId}`, async () => {
-    const { path, data: vote } = await store.locate('2x18_votes', voteId);
-    if (vote.closed) throw new Error('Bình chọn đã đóng.');
-    if (vote.deadline && new Date(vote.deadline).getTime() <= Date.now()) throw new Error('Bình chọn đã hết hạn.');
-    return store.add(`${path}/options`, { id: uid(), text, votes: {}, createdBy: actor().id });
-  });
-  const deleteVote = id => perform(`vote:${id}`, () => { core(); return trash('2x18_votes', id, 'vote'); }, 'Đã chuyển bình chọn vào thùng rác.');
   const notifications = useMemo(() => personalNotifications(data.notifications, currentUser?.id), [data.notifications, currentUser?.id]);
   const markNotif = id => perform(`notif:${id}`, async () => {
     const { path } = await store.locate('2x18_notifs', id);
@@ -860,30 +766,6 @@ export function AppProvider({ children }) {
       if (!knownNotifications.current.has(n.id) && n.senderId !== currentUserId && !n.read) void showNotification('2X18 — Thông báo mới', n.msg, { tag: n.id, data: { url: n.link || '/' } });
     }); knownNotifications.current = ids;
   }, [notifications, currentUserId, isLoading]);
-  useEffect(() => {
-    const meetings = data.attendance.map(session => ({ ...session, id: `attendance-${session.sessionId}`, title: session.sessionTitle }));
-    syncAllReminders(currentUserId ? [...data.calEvents, ...meetings] : []);
-    return () => syncAllReminders([]);
-  }, [data.calEvents, data.attendance, currentUserId]);
-  const addAttendanceSession = session => perform(payloadKey('addAttendance', session), async () => {
-    core();
-    await store.add('2x18_attendance', { ...session, sessionId: uid(), present: {}, total: stateRef.current.data.members.filter(m => m.status === 'active').length }, 'sessionId');
-    await secondary(() => notify(`📅 Buổi họp mới: ${session.sessionTitle}`, 'calendar', '/attendance'));
-  }, 'Đã tạo buổi điểm danh!');
-  const checkAttendance = ({ sessionId, userId, checked }) => perform(`attendance:${sessionId}:${userId}`, async () => {
-    const me = actor();
-    const isAdmin = ['core', 'super_admin'].includes(me.role);
-    if (userId !== me.id) core();
-    const { path, data: session } = await store.locate('2x18_attendance', sessionId, 'sessionId');
-    if (!isAdmin && session.date && session.date !== localDateStr()) {
-      throw new Error('Chỉ có thể điểm danh vào đúng ngày diễn ra buổi họp.');
-    }
-    const wasPresent = toIdList(session.present).includes(userId);
-    await set(ref(db, `${path}/present/${safeKey(userId)}`), checked ? true : null);
-    if (wasPresent !== Boolean(checked)) await secondary(() => points(userId, checked ? 500 : -500));
-  });
-  const deleteAttendanceSession = id => perform(`attendance:${id}`, () => { core(); return trash('2x18_attendance', id, 'attendanceSession', {}, 'sessionId'); }, 'Đã chuyển buổi họp vào thùng rác.');
-  const editAttendanceSession = session => perform(`attendance:${session.sessionId}`, () => { core(); return patch('2x18_attendance', session.sessionId, session, 'sessionId'); }, 'Đã cập nhật buổi họp!');
   const addReport = report => perform(payloadKey('addReport', report), async () => {
     const me = actor();
     const autoApprove = ['core', 'super_admin'].includes(me.role);
@@ -965,78 +847,6 @@ export function AppProvider({ children }) {
   }, 'Đã lưu đánh giá!');
   const addContribution = ({ userId, points: amount }) => perform(`points:${userId}`, () => { core(); return points(userId, amount); });
   const updateSemesterLabel = (key, label) => perform(`semester:${key}`, () => { core(); return set(ref(db, `2x18_semester_labels/${safeKey(key)}`), label); });
-  const addVocabSet = vocabulary => perform(payloadKey('addVocab', vocabulary), async () => {
-    const normalizedTerms = toArr(vocabulary.terms).map(t => ({ ...t, id: t.id || uid() }));
-    await store.add('2x18_vocab', {
-      ...vocabulary,
-      terms: normalizedTerms,
-      id: uid(),
-      authorId: actor().id,
-      authorName: actor().fullName,
-      createdAt: new Date().toISOString(),
-    });
-    await secondary(() => points(actor().id, POINT_VALUES.CREATE_VOCAB_SET));
-  }, 'Đã tạo học phần!');
-  const editVocabSet = vocabulary => perform(`vocab:${vocabulary.id}`, async () => {
-    const me = actor();
-    const { data: existing } = await store.locate('2x18_vocab', vocabulary.id);
-    if (!['core', 'super_admin'].includes(me.role) && existing.authorId !== me.id) {
-      throw new Error('Chỉ tác giả bộ thẻ hoặc Core Team mới được chỉnh sửa học phần này.');
-    }
-    const normalizedTerms = toArr(vocabulary.terms).map(t => ({ ...t, id: t.id || uid() }));
-    return patch('2x18_vocab', vocabulary.id, { ...vocabulary, terms: normalizedTerms, authorId: existing.authorId });
-  }, 'Đã cập nhật học phần!');
-  const deleteVocabSet = id => perform(`vocab:${id}`, async () => {
-    const me = actor();
-    const { data: existing } = await store.locate('2x18_vocab', id);
-    if (!['core', 'super_admin'].includes(me.role) && existing.authorId !== me.id) {
-      throw new Error('Chỉ tác giả bộ thẻ hoặc Core Team mới được xóa học phần này.');
-    }
-    return trash('2x18_vocab', id, 'vocabSet');
-  }, 'Đã chuyển học phần vào thùng rác.');
-  const markWordLearned = (setId, termKey, learned) => perform(`word:${setId}:${termKey}`, async () => {
-    const userId = actor().id;
-    const base = `2x18_user_vocab/${safeKey(userId)}/${safeKey(setId)}`;
-    await set(ref(db, `${base}/${safeKey(termKey)}`), learned ? 6 : null);
-    if (learned) {
-      const rewardRef = ref(db, `${base}/_rewarded/${safeKey(termKey)}`);
-      const already = (await get(rewardRef)).val();
-      if (!already) {
-        await set(rewardRef, true);
-        await secondary(() => points(userId, POINT_VALUES.VOCAB_MASTERED));
-      }
-    }
-  });
-  const incrementWordLevel = (setId, termKey) => perform(`word:${setId}:${termKey}`, async () => {
-    const userId = actor().id;
-    const base = `2x18_user_vocab/${safeKey(userId)}/${safeKey(setId)}`;
-    const path = ref(db, `${base}/${safeKey(termKey)}`);
-    await get(path);
-    let previous = 0;
-    await runTransaction(path, value => { previous = Number(value) || 0; return Math.min(6, previous + 1); }, { applyLocally: false });
-    if (previous === 5) {
-      // LOG-06: One-time mastery award per term (prevents unmark + re-learn infinite farming)
-      const rewardRef = ref(db, `${base}/_rewarded/${safeKey(termKey)}`);
-      const already = (await get(rewardRef)).val();
-      if (!already) {
-        await set(rewardRef, true);
-        await secondary(() => points(userId, POINT_VALUES.VOCAB_MASTERED));
-      }
-    }
-  });
-  const addQuizResult = result => perform(payloadKey('quizResult', { setId: result?.setId, ts: result?.timestamp }), async () => {
-    const userId = actor().id;
-    await store.add(`2x18_quiz_history/${safeKey(userId)}`, { ...result, id: uid(), timestamp: result?.timestamp || new Date().toISOString() });
-    if (result?.percentage === 100 && result?.setId) {
-      // LOG-06: Award perfect quiz bonus once per vocab set
-      const quizRewardRef = ref(db, `2x18_user_vocab/${safeKey(userId)}/${safeKey(result.setId)}/_quizPerfectRewarded`);
-      const already = (await get(quizRewardRef)).val();
-      if (!already) {
-        await set(quizRewardRef, true);
-        await secondary(() => points(userId, POINT_VALUES.QUIZ_PERFECT));
-      }
-    }
-  });
   const restoreFromTrash = id => perform(`trash:${id}`, () => { core(); return store.restore(id); }, 'Đã khôi phục!');
   const permanentDeleteTrash = id => perform(`trash:${id}`, () => { core(); return store.removeTrash([id]); }, 'Đã xóa vĩnh viễn mục đã chọn.');
   const emptyTrash = () => perform('emptyTrash', () => { core(); return store.removeTrash(stateRef.current.data.trash.map(t => t.id)); }, 'Đã dọn các mục trong thùng rác.');
@@ -1056,10 +866,9 @@ export function AppProvider({ children }) {
     selectedProfileUser, setSelectedProfileUser, logout, loginWithGoogle, requireGoogleAuth, toast, rmToast,
     updateProfile, updateMemberProfile, syncGrades, updateGrade, approveUser, rejectUser, kickMember, updateRole,
     addTask, editTask, deleteTask, toggleTask, addSubjectTask, editSubjectTask, deleteSubjectTask, tickSubjectTask, addSubjectComment, setSme,
-    addEvent, editEvent, deleteEvent, updateRoadmap, addRoadmapEvent, delRoadmapEvent, addRoadmapYear, deleteRoadmapYear,
-    addVote, castVote, closeVote, addVoteOption, deleteVote, markNotif, markAllRead, addNotif: pushNotif,
-    addAttendanceSession, checkAttendance, deleteAttendanceSession, editAttendanceSession, addReport, approveReport, updateReport, deleteReport,
-    addDoc, deleteDoc, rateDoc, addContribution, updateSemesterLabel, addVocabSet, editVocabSet, deleteVocabSet, markWordLearned, incrementWordLevel, addQuizResult,
+    markNotif, markAllRead, addNotif: pushNotif,
+    addReport, approveReport, updateReport, deleteReport,
+    addDoc, deleteDoc, rateDoc, addContribution, updateSemesterLabel,
     restoreFromTrash, permanentDeleteTrash, emptyTrash, getMemberById, isProfileComplete, exportMembersCSV, ensureAllGradesLoaded };
   return <AppContext.Provider value={value}>
     {children}
@@ -1103,7 +912,7 @@ export function AppProvider({ children }) {
       open={Boolean(googleDialog)}
       onClose={() => { if (!googleDialog?.busy) finishGoogle(null); }}
       title="Cấp quyền Google"
-      subtitle="Đồng bộ Google Drive & Google Calendar"
+      subtitle="Đồng bộ Google Drive"
       maxWidthClass="max-w-md"
       footer={
         <div className="flex justify-end gap-3">
@@ -1113,7 +922,7 @@ export function AppProvider({ children }) {
       }
     >
       <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-        Để tải tài liệu lên Drive hoặc tạo lịch/Meet, hãy cấp quyền cho tài khoản Google đang đăng nhập.
+        Để tải tài liệu lên Google Drive, hãy cấp quyền cho tài khoản Google đang đăng nhập.
       </p>
       {googleDialog?.error && <p role="alert" className="mt-3 text-sm text-[var(--semantic-red-text)] font-medium">{googleDialog.error}</p>}
     </GlassDialog>

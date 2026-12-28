@@ -21,7 +21,7 @@ import ProgressRing from '../components/ui/ProgressRing';
 
 import {
   useMembers, useTasks, useSmeMap, useAuditLogs,
-  useContributions, useSemesterLabels, useAttendance
+  useContributions, useSemesterLabels
 } from '../hooks/useDomainQueries';
 
 const EMPTY_GRADES: Record<string, any> = {};
@@ -39,7 +39,6 @@ export default function Dashboard() {
   const { data: auditLogs = [] } = useAuditLogs();
   const { data: contributions = {} } = useContributions();
   const { data: semesterLabels = {} } = useSemesterLabels();
-  const { data: attendance = [] } = useAttendance();
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
@@ -99,7 +98,7 @@ export default function Dashboard() {
     setIsAiAnalyzing(true);
     setAiAnalysis(null);
     try {
-      const res = await analyzeEarlyWarning(activeMembers, attendance, tasks, allGrades);
+      const res = await analyzeEarlyWarning(activeMembers, tasks, allGrades);
       setAiAnalysis(res);
     } catch (err: any) {
       console.error(err);
@@ -279,7 +278,8 @@ export default function Dashboard() {
                   value={myStats.credits}
                   sub="/ 133 TC chuẩn"
                   color="blue"
-                  to="/roadmap"
+                  to="/profile"
+                  navState={{ tab: 'grades' }}
                 />
                 <StatCard
                   icon={BookOpen}
@@ -486,7 +486,7 @@ export default function Dashboard() {
                       AI Phân tích sức khỏe nhóm
                     </h3>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      Phân tích chuyên sâu dựa trên Task, Điểm danh và Học lực (Dành riêng cho Core Team)
+                      Phân tích chuyên sâu dựa trên Task và Học lực (Dành riêng cho Core Team)
                     </p>
                   </div>
                   <button

@@ -323,14 +323,6 @@ describe('Wave 3 — AppContext guards (LOG-11, LOG-14, LOG-20)', () => {
     await waitFor(() => expect(subscribedPaths).toContain('u_other_grades'));
     expect(subscribedPaths).not.toContain('u_disabled_grades');
 
-    // LOG-11: Voting on expired vote is blocked
-    const castRes = await apiBox.current.castVote('v_expired', 'opt1');
-    expect(castRes).toBe(false);
-
-    // LOG-11: Adding option on closed vote is blocked
-    const addOptRes = await apiBox.current.addVoteOption('v_closed', 'New option');
-    expect(addOptRes).toBe(false);
-
     // LOG-14: markAllRead on sparse array [null, { id: 'n1', ... }] does NOT throw
     await expect(apiBox.current.markAllRead()).resolves.toBe(true);
 

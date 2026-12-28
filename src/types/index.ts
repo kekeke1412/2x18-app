@@ -120,71 +120,6 @@ export interface SubjectComment {
   [key: string]: any;
 }
 
-export interface CalendarEvent {
-  id: string;
-  title: string;
-  date: string;
-  startTime?: string;
-  endTime?: string;
-  allDay?: boolean;
-  type?: string;
-  location?: string;
-  guests?: string;
-  desc?: string;
-  reminderMinutes?: number;
-  auto?: boolean;
-  readonly?: boolean;
-  [key: string]: any;
-}
-
-export interface RoadmapEvent {
-  id: string;
-  month: string;
-  level: string;
-  status: 'None' | 'Planning' | 'In Progress' | 'Done' | string;
-  task: string;
-  pic: string;
-  goal: string;
-  checked: boolean;
-}
-
-export interface RoadmapYear {
-  id?: string;
-  year: number;
-  events: RoadmapEvent[];
-}
-
-export interface VoteOption {
-  id: string;
-  text: string;
-  votes: string[];
-}
-
-export interface VoteItem {
-  id: string;
-  title: string;
-  creator?: string;
-  createdAt?: string;
-  deadline?: string | null;
-  multiSelect?: boolean;
-  closed?: boolean;
-  status?: string;
-  options: VoteOption[];
-}
-
-export interface AttendanceSession {
-  id?: string;
-  sessionId: string;
-  sessionTitle: string;
-  date: string;
-  startTime?: string;
-  endTime?: string;
-  meetLink?: string;
-  reminderMinutes?: number;
-  present: string[];
-  total?: number;
-}
-
 export interface ReportItem {
   id: string;
   title: string;
@@ -200,28 +135,6 @@ export interface ReportItem {
   rewarded?: boolean;
   classification?: Record<string, any>;
   [key: string]: any;
-}
-
-export interface VocabTerm {
-  id: string;
-  word: string;
-  definition: string;
-  type?: string;
-  level?: string;
-  ipa?: string;
-  example?: string;
-  exampleVi?: string;
-}
-
-export interface VocabSet {
-  id: string;
-  title: string;
-  description?: string;
-  exampleSource?: string;
-  authorId?: string;
-  authorName?: string;
-  createdAt?: string;
-  terms: VocabTerm[];
 }
 
 export interface NotificationItem {
@@ -267,18 +180,11 @@ export interface AppContextValue {
   smeMap: Record<string, string>;
   subjectTasks: Record<string, SubjectChecklistItem[]>;
   subjectComments: Record<string, SubjectComment[]>;
-  calEvents: CalendarEvent[];
-  roadmap: RoadmapYear[];
-  votes: VoteItem[];
   notifications: NotificationItem[];
-  attendance: AttendanceSession[];
   docs: Record<string, SubjectDoc[]>;
   contributions: Record<string, number>;
   auditLogs: AuditLog[];
   semesterLabels: Record<string, string>;
-  vocab: Record<string, VocabSet>;
-  userVocab: Record<string, Record<string, Record<string, any>>>;
-  quizHistory: Record<string, any[]>;
   trash: TrashItem[];
   reports: ReportItem[];
   currentUser: Member | null;
@@ -318,26 +224,9 @@ export interface AppContextValue {
   tickSubjectTask: (subjectId: string, taskId: string, userId: string, done: boolean) => Promise<any>;
   addSubjectComment: (subjectId: string, text: string) => Promise<any>;
   setSme: (payload: { subjectId: string; userId?: string; memberName?: string }) => Promise<any>;
-  addEvent: (event: Record<string, any>) => Promise<any>;
-  editEvent: (event: Record<string, any>) => Promise<any>;
-  deleteEvent: (id: string) => Promise<any>;
-  updateRoadmap: (payload: { year: number; eventId: string; field: string; value: any }) => Promise<any>;
-  addRoadmapEvent: (payload: { year: number; event: Record<string, any> }) => Promise<any>;
-  delRoadmapEvent: (payload: { year: number; eventId: string }) => Promise<any>;
-  addRoadmapYear: (year: number) => Promise<any>;
-  deleteRoadmapYear: (year: number) => Promise<any>;
-  addVote: (vote: Record<string, any>) => Promise<any>;
-  castVote: (voteIdOrPayload: string | Record<string, any>, optionId?: string) => Promise<any>;
-  closeVote: (id: string) => Promise<any>;
-  addVoteOption: (voteIdOrPayload: string | Record<string, any>, text?: string) => Promise<any>;
-  deleteVote: (id: string) => Promise<any>;
   markNotif: (id: string) => Promise<any>;
   markAllRead: () => Promise<any>;
   addNotif: (msg: string, type?: string, link?: string) => Promise<any>;
-  addAttendanceSession: (session: Record<string, any>) => Promise<any>;
-  checkAttendance: (payload: { sessionId: string; userId?: string; checked: boolean }) => Promise<any>;
-  deleteAttendanceSession: (sessionId: string) => Promise<any>;
-  editAttendanceSession: (session: Record<string, any>) => Promise<any>;
   addReport: (report: Record<string, any>) => Promise<any>;
   approveReport: (id: string) => Promise<any>;
   updateReport: (id: string, updates: Record<string, any>) => Promise<any>;
@@ -347,12 +236,6 @@ export interface AppContextValue {
   rateDoc: (subjectId: string, docId: string, rating: number) => Promise<any>;
   addContribution: (payload: { userId: string; points: number }) => Promise<any>;
   updateSemesterLabel: (semKey: string, label: string) => Promise<any>;
-  addVocabSet: (setData: Record<string, any>) => Promise<any>;
-  editVocabSet: (setData: Record<string, any>) => Promise<any>;
-  deleteVocabSet: (setId: string) => Promise<any>;
-  markWordLearned: (setId: string, termKey: string | number, learned?: boolean) => Promise<any>;
-  incrementWordLevel: (setId: string, termKey: string | number) => Promise<any>;
-  addQuizResult: (result: Record<string, any>) => Promise<any>;
   restoreFromTrash: (id: string) => Promise<any>;
   permanentDeleteTrash: (id: string) => Promise<any>;
   emptyTrash: () => Promise<any>;

@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { canonicalDeepEqual, createDataStore } from '../src/services/dataStore.js';
-import { getTermKey, getTermLevel, countSetMastered, computeUserVocabLevels } from '../src/utils/vocabProgress';
 import { RANKS, GAMIFICATION_RULES, POINT_VALUES } from '../src/utils/gamificationConfig';
 import { migrateDatabaseSnapshot } from '../scripts/migrate-rtdb-security.mjs';
 
@@ -106,7 +105,6 @@ vi.mock('firebase/auth', () => ({
 vi.mock('../src/services/notificationService', () => ({ showNotification: vi.fn(), syncAllReminders: vi.fn() }));
 
 import { AppProvider, useApp } from '../src/context/AppContext';
-import { suggestDefinitions } from '../src/services/vocabService';
 import Auth from '../src/pages/Auth';
 import { MembersTab } from '../src/components/profile/MembersTab';
 
@@ -194,52 +192,12 @@ describe('Wave 2 — Core Logic, Roles, Auth & Data Integrity', () => {
     expect(screen.getByTestId('guard-target').textContent).toBe('/profile');
   });
 
-  it('LOG-04: Vocab progress keys by stable term.id with fallback to legacy numeric index and resists deletion shift', () => {
-    const terms = [
-      { id: 't-wafer', word: 'wafer', definition: 'tấm bán dẫn' },
-      { id: 't-doping', word: 'doping', definition: 'pha tạp' },
-    ];
-    const progressById = { 't-wafer': 1, 't-doping': 6, _rewarded: { 't-doping': true } };
-    expect(getTermKey(terms[1], 1)).toBe('t-doping');
-    // After deleting card #0 ("wafer"), "doping" moves to index 0 — level MUST remain 6!
-    const afterDelete = [terms[1]];
-    expect(getTermLevel(progressById, afterDelete[0], 0)).toBe(6);
-    expect(countSetMastered(afterDelete, progressById)).toBe(1);
-
-    // Legacy fallback: term without id still reads numeric index
-    expect(getTermLevel({ '0': 4 }, { word: 'legacy' }, 0)).toBe(4);
-    expect(computeUserVocabLevels({ s1: progressById }, { s1: { terms: afterDelete } })[6]).toBe(1);
-
-    // Offline migration re-keys legacy index progress to term.id and SME fullName -> id
+  it('LOG-13: Offline migration normalizes SME fullName -> member.id', () => {
     const { data: migrated } = migrateDatabaseSnapshot({
       '2x18_members': { u1: { id: 'u1', uid: 'u1', fullName: 'Nguyen Van A', role: 'member', status: 'active' } },
       '2x18_sme': { PHY1001: 'Nguyen Van A' },
-      '2x18_vocab': { s1: { id: 's1', terms: [{ word: 'wafer' }, { word: 'doping' }] } },
-      '2x18_user_vocab': { u1: { s1: { '0': 2, '1': 6 } } },
     });
     expect(migrated['2x18_sme'].PHY1001).toBe('u1');
-    const secondId = migrated['2x18_vocab'].s1.terms[1].id;
-    expect(migrated['2x18_user_vocab'].u1.s1[secondId]).toBe(6);
-  });
-
-  it('LOG-05: suggestDefinitions parses JSON object {"items":[...]} and throws clearly on invalid format', async () => {
-    vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        headers: { get: () => 'application/json' },
-        json: async () => ({ text: JSON.stringify({ items: [{ word: 'wafer', definition: 'tấm bán dẫn', ipa: '/ˈweɪ.fər/' }] }) }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        headers: { get: () => 'application/json' },
-        json: async () => ({ text: JSON.stringify({ invalidKey: true }) }),
-      })
-    );
-
-    const ok = await suggestDefinitions(['wafer']);
-    expect(ok).toHaveLength(1);
-    expect(ok[0].word).toBe('wafer');
-    await expect(suggestDefinitions(['wafer'])).rejects.toThrow(/không hợp lệ/i);
   });
 
   it('LOG-06 & Mục 0.5: Prevents infinite point farming, applies late task penalty, syncs rules & realistic 1-semester ranks', async () => {
@@ -257,22 +215,7 @@ describe('Wave 2 — Core Logic, Roles, Auth & Data Integrity', () => {
     await act(async () => { await mock.api.toggleTask('t_late'); });
     expect(mock.values['2x18_contributions'].u_super).toBe(beforeLate);
 
-    // 2. Vocab mastery awards +500 ONLY ONCE even if unmarked and re-marked
-    await act(async () => { await mock.api.markWordLearned('set1', 'term-1', true); });
-    const afterFirstMaster = mock.values['2x18_contributions'].u_super;
-    expect(afterFirstMaster).toBe(beforeLate + 500);
-    await act(async () => { await mock.api.markWordLearned('set1', 'term-1', false); });
-    await act(async () => { await mock.api.markWordLearned('set1', 'term-1', true); });
-    expect(mock.values['2x18_contributions'].u_super).toBe(afterFirstMaster);
-
-    // 3. Quiz 100% awards +1,000 ONLY ONCE per set
-    await act(async () => { await mock.api.addQuizResult({ setId: 'set1', percentage: 100, timestamp: 't1' }); });
-    const afterFirstQuiz = mock.values['2x18_contributions'].u_super;
-    expect(afterFirstQuiz).toBe(afterFirstMaster + 1000);
-    await act(async () => { await mock.api.addQuizResult({ setId: 'set1', percentage: 100, timestamp: 't2' }); });
-    expect(mock.values['2x18_contributions'].u_super).toBe(afterFirstQuiz);
-
-    // 4. Approving pending report awards +1,000 once; deleting rewarded report deducts -1,000
+    // 2. Approving pending report awards +1,000 once; deleting rewarded report deducts -1,000
     const memBefore = mock.values['2x18_contributions'].u_mem;
     await act(async () => { await mock.api.approveReport('r_pend'); });
     expect(mock.values['2x18_contributions'].u_mem).toBe(memBefore + 1000);

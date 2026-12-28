@@ -15,16 +15,12 @@ import {
   User,
   BookOpen,
   ClipboardList,
-  Map,
-  Calendar,
   LogOut,
   ShieldCheck,
   ChevronRight,
   ChevronLeft,
   AlertTriangle,
   Bell,
-  Vote,
-  Users,
   Trophy,
   Menu,
   X,
@@ -33,7 +29,6 @@ import {
   AlertCircle as AlertCircleIcon,
   Trash2,
   FileText,
-  Layers,
   MoreHorizontal,
 } from 'lucide-react';
 
@@ -50,16 +45,10 @@ const Profile = lazy(() => import('./pages/Profile'));
 const Subjects = lazy(() => import('./pages/Subjects'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Tasks = lazy(() => import('./pages/Tasks'));
-const Roadmap = lazy(() => import('./pages/Roadmap'));
-const CalendarPage = lazy(() => import('./pages/CalendarPage'));
-const Voting = lazy(() => import('./pages/Voting'));
 const Notifications = lazy(() => import('./pages/Notifications'));
-const Attendance = lazy(() => import('./pages/Attendance'));
 const Gamification = lazy(() => import('./pages/Gamification'));
 const Trash = lazy(() => import('./pages/Trash'));
 const Reports = lazy(() => import('./pages/Reports'));
-const Vocab = lazy(() => import('./pages/Vocab'));
-const FlashcardSet = lazy(() => import('./pages/FlashcardSet'));
 
 // ── Ambient Multi-Layer Liquid Background ──────────────────────────────────
 function AmbientLiquidBackground() {
@@ -417,30 +406,6 @@ function Sidebar({ onClose, isCollapsed = false, onToggleCollapse, onRequestLogo
             onClick={onClose}
             isCollapsed={isCollapsed}
           />
-          <NavItem
-            to="/vocab"
-            icon={Layers}
-            label="Vocabulary"
-            disabled={!complete}
-            onClick={onClose}
-            isCollapsed={isCollapsed}
-          />
-          <NavItem
-            to="/roadmap"
-            icon={Map}
-            label="Lộ trình"
-            disabled={!complete}
-            onClick={onClose}
-            isCollapsed={isCollapsed}
-          />
-          <NavItem
-            to="/calendar"
-            icon={Calendar}
-            label="Lịch trình"
-            disabled={!complete}
-            onClick={onClose}
-            isCollapsed={isCollapsed}
-          />
         </ul>
 
         {!isCollapsed ? (
@@ -455,23 +420,6 @@ function Sidebar({ onClose, isCollapsed = false, onToggleCollapse, onRequestLogo
             to="/reports"
             icon={FileText}
             label="Báo cáo & Sự kiện"
-            disabled={!complete}
-            onClick={onClose}
-            isCollapsed={isCollapsed}
-          />
-          <NavItem
-            to="/voting"
-            icon={Vote}
-            label="Bình chọn"
-            badge={0}
-            disabled={!complete}
-            onClick={onClose}
-            isCollapsed={isCollapsed}
-          />
-          <NavItem
-            to="/attendance"
-            icon={Users}
-            label="Điểm danh"
             disabled={!complete}
             onClick={onClose}
             isCollapsed={isCollapsed}
@@ -770,12 +718,7 @@ function AppLayout() {
   };
 
   const secondaryRoutes = [
-    { to: '/vocab', label: 'Vocabulary & Flashcard', icon: Layers, color: '#4285F4' },
-    { to: '/roadmap', label: 'Lộ trình học tập', icon: Map, color: '#34A853' },
-    { to: '/calendar', label: 'Lịch trình & Sự kiện', icon: Calendar, color: '#FBBC05' },
     { to: '/reports', label: 'Báo cáo & Tài liệu', icon: FileText, color: '#4285F4' },
-    { to: '/voting', label: 'Bình chọn nhóm', icon: Vote, color: '#34A853' },
-    { to: '/attendance', label: 'Điểm danh họp nhóm', icon: Users, color: '#FBBC05' },
     { to: '/gamification', label: 'Bảng vinh danh', icon: Trophy, color: '#EA4335' },
     {
       to: '/notifications',
@@ -882,42 +825,10 @@ function AppLayout() {
                     }
                   />
                   <Route
-                    path="/roadmap"
-                    element={
-                      <PageTransition>
-                        <Roadmap />
-                      </PageTransition>
-                    }
-                  />
-                  <Route
-                    path="/calendar"
-                    element={
-                      <PageTransition>
-                        <CalendarPage />
-                      </PageTransition>
-                    }
-                  />
-                  <Route
-                    path="/voting"
-                    element={
-                      <PageTransition>
-                        <Voting />
-                      </PageTransition>
-                    }
-                  />
-                  <Route
                     path="/notifications"
                     element={
                       <PageTransition>
                         <Notifications />
-                      </PageTransition>
-                    }
-                  />
-                  <Route
-                    path="/attendance"
-                    element={
-                      <PageTransition>
-                        <Attendance />
                       </PageTransition>
                     }
                   />
@@ -942,22 +853,6 @@ function AppLayout() {
                     element={
                       <PageTransition>
                         <Reports />
-                      </PageTransition>
-                    }
-                  />
-                  <Route
-                    path="/vocab"
-                    element={
-                      <PageTransition>
-                        <Vocab />
-                      </PageTransition>
-                    }
-                  />
-                  <Route
-                    path="/vocab/:setId"
-                    element={
-                      <PageTransition>
-                        <FlashcardSet />
                       </PageTransition>
                     }
                   />

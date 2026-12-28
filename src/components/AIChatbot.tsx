@@ -38,16 +38,12 @@ import { useApp } from '../context/AppContext';
 import {
   useMembers,
   useTasks,
-  useCalEvents,
-  useAttendance,
   useContributions,
-  useVocab,
-  useUserVocab,
   useDocs,
   useSmeMap,
   useReports,
 } from '../hooks/useDomainQueries';
-import { isImeComposing, localDateStr, safeExternalUrl } from '../utils/stringUtils';
+import { isImeComposing, safeExternalUrl } from '../utils/stringUtils';
 import {
   safeSetMathHTML,
   renderLatexString,
@@ -569,11 +565,7 @@ export default function AIChatbot() {
   // Domain queries
   const { data: members = [] } = useMembers();
   const { data: tasks = [] } = useTasks();
-  const { data: calEvents = [] } = useCalEvents();
-  const { data: attendance = [] } = useAttendance();
   const { data: contributions = {} } = useContributions();
-  const { data: vocab = {} } = useVocab();
-  const { data: userVocab = {} } = useUserVocab();
   const { data: docs = {} } = useDocs();
   const { data: smeMap = {} } = useSmeMap();
   const { data: reports = [] } = useReports();
@@ -722,18 +714,6 @@ export default function AIChatbot() {
         t.userId === currentUser?.id ||
         (Array.isArray(t.assignees) && t.assignees.includes(currentUser?.id))
     );
-    const userPresentCount = attendance.filter((s: any) =>
-      (s.present || []).includes(currentUser?.id)
-    ).length;
-    const userAttRate = attendance?.length
-      ? Math.round((userPresentCount / attendance.length) * 100)
-      : 100;
-    const myLearnedWords = Object.values((userVocab as any)[currentUser?.id] || {}).reduce(
-      (sum: number, setProg: any) =>
-        sum + Object.values(setProg || {}).filter(lv => Number(lv) >= 6).length,
-      0
-    );
-    const nowLocalDate = localDateStr();
 
     if (isCoreUser) {
       return {
@@ -742,11 +722,9 @@ export default function AIChatbot() {
         members: activeOnlyMembers,
         allGrades: allGrades || {},
         allTasks: tasks || [],
-        attendance: attendance || [],
         contributions: contributions || {},
         smeMap: smeMap || {},
         reports: reports || [],
-        calEvents: calEvents || [],
         docs: docs || {},
         myGradesEnriched,
         rawGrades: myGrades,
@@ -759,19 +737,7 @@ export default function AIChatbot() {
       currentUser,
       mssv: currentUser?.mssv,
       points: (contributions as any)[currentUser?.id] || 0,
-      upcomingEvents: (calEvents || [])
-        .filter((e: any) => e.date && String(e.date).slice(0, 10) >= nowLocalDate)
-        .slice(0, 5),
       myTasks: myUserTasks,
-      attendanceRate: userAttRate,
-      attendanceSummary: {
-        attended: userPresentCount,
-        total: attendance.length,
-      },
-      vocabStats: {
-        totalSets: Object.keys(vocab || {}).length,
-        learnedWords: myLearnedWords,
-      },
       myGradesEnriched,
       detailedGrades: myGradesEnriched,
       rawGrades: myGrades,
@@ -780,19 +746,15 @@ export default function AIChatbot() {
   }, [
     tasks,
     currentUser,
-    attendance,
-    userVocab,
     isCoreUser,
     activeOnlyMembers,
     allGrades,
     contributions,
     smeMap,
     reports,
-    calEvents,
     docs,
     myGradesEnriched,
     myGrades,
-    vocab,
   ]);
 
   const stopStreaming = () => {

@@ -706,13 +706,5 @@ describe('SEC-08, SEC-09, SEC-10, SEC-11, SEC-12: Uploads, headers, storage, XSS
     expect(fs.existsSync(path.join(ROOT_DIR, 'build_log_2.txt'))).toBe(false);
     const deployGuide = fs.readFileSync(path.join(ROOT_DIR, 'DEPLOY_GUIDE.md'), 'utf8');
     expect(deployGuide).not.toContain('25000723');
-
-    // 4. CalendarPage window.open includes noopener,noreferrer
-    const calSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'pages', 'CalendarPage.tsx'), 'utf8');
-    const openMatches = calSrc.match(/window\.open\([^)]*\)/g) || [];
-    expect(openMatches.length).toBeGreaterThanOrEqual(2);
-    for (const m of openMatches) {
-      expect(m).toContain('noopener,noreferrer');
-    }
   });
 });
