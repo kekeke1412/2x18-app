@@ -1,6 +1,6 @@
 // src/services/aiService.ts
-import { subjectDatabase, calculateHe10, getHe4 } from '../data';
-import { getLetterGrade, calcGpaStats } from '../utils/gradeUtils';
+import { subjectDatabase } from '../data';
+import { calcGpaStats, calcGradeResult } from '../utils/gradeUtils';
 import { daysDiffLocal } from '../utils/stringUtils';
 import { auth } from '../firebase';
 import { createClassificationCache, validateTopics } from './reportClassification.js';
@@ -270,11 +270,9 @@ function formatMemberGrades(detailedGrades, rawGrades, smeMap = {}) {
           report += `   (Chưa có điểm thành phần CC/GK)\n`;
         }
       } else if (g.status === 'Đã học' || g.status === 'Đạt' || g.status === 'Được miễn') {
-        const h10 = calculateHe10(parseFloat(g.cc), parseFloat(g.gk), parseFloat(g.ck));
-        const chu = h10 !== null ? getLetterGrade(h10) : (g.status === 'Đạt' || g.status === 'Được miễn' ? 'Đạt' : '—');
-        const h4 = h10 !== null ? getHe4(h10) : '—';
-        const fmtS = v => (v !== undefined && v !== null && String(v).trim() !== '' ? v : '—');
-        report += `• [ĐÃ HOÀN THÀNH] ${g.subjectName} (${g.code}) - ${g.credits} TC: CC=${fmtS(g.cc)}, GK=${fmtS(g.gk)}, CK=${fmtS(g.ck)} => Hệ 10: ${h10 !== null ? h10 : '—'} | Chữ: ${chu} | Hệ 4: ${h4}\n`;
+        const res = calcGradeResult(g);
+        const chu = res.chu !== '—' ? res.chu : (g.status === 'Đạt' || g.status === 'Được miễn' ? 'Đạt' : '—');
+        report += `• [ĐÃ HOÀN THÀNH] ${g.subjectName} (${g.code}) - ${g.credits} TC => Hệ 10: ${res.he10} | Chữ: ${chu} | Hệ 4: ${res.he4}\n`;
       }
     });
 
@@ -375,8 +373,8 @@ function formatCoreGroupReport(data) {
 
     (Object.entries(userGrades) as Array<[string, any]>).forEach(([subId, g]) => {
       if (g?.status === 'Đã học') {
-        const h10 = calculateHe10(parseFloat(g.cc), parseFloat(g.gk), parseFloat(g.ck));
-        if (h10 !== null && h10 < 5.5) {
+        const h10 = parseFloat(calcGradeResult(g).he10);
+        if (!Number.isNaN(h10) && h10 < 5.5) {
           const sub = subjectDatabase.find(s => s.id === subId);
           const subName = sub ? `${sub.name} (${sub.code})` : subId;
           subjectStruggles[subName] = (subjectStruggles[subName] || 0) + 1;

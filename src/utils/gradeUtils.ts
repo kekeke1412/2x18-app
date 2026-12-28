@@ -29,15 +29,24 @@ export const getLetterGrade = (he10: number | null) => {
   return 'F';
 };
 
-export const calcResult = (cc: unknown, gk: unknown, ck: unknown) => {
-  const h10 = calculateHe10(clampScore(cc), clampScore(gk), clampScore(ck));
+export const calcResult = (cc: unknown, gk: unknown, ck: unknown, directHe10?: unknown) => {
+  const direct = clampScore(directHe10);
+  const h10 = !Number.isNaN(direct)
+    ? parseFloat(direct.toFixed(1))
+    : calculateHe10(clampScore(cc), clampScore(gk), clampScore(ck));
   if (h10 === null) return { he10: '—', chu: '—', he4: '—' };
   return { he10: h10.toFixed(1), chu: getLetterGrade(h10), he4: getHe4(h10).toFixed(1) };
+};
+
+export const calcGradeResult = (grade: Record<string, any> | undefined) => {
+  if (!grade) return { he10: '—', chu: '—', he4: '—' };
+  return calcResult(grade.cc, grade.gk, grade.ck, grade.he10);
 };
 
 export interface RetakeAttempt {
   semester?: string;
   status?: string;
+  he10?: number | string;
   cc?: number | string;
   gk?: number | string;
   ck?: number | string;
@@ -69,7 +78,7 @@ export function getBestCompletedAttempt(grade: Record<string, any> | undefined):
   const attempts: GradedAttempt[] = [];
 
   if (grade.status === 'Đã học') {
-    const r = calcResult(grade.cc, grade.gk, grade.ck);
+    const r = calcGradeResult(grade);
     const he4 = parseFloat(r.he4);
     const he10 = parseFloat(r.he10);
     if (!Number.isNaN(he4)) {
@@ -85,7 +94,7 @@ export function getBestCompletedAttempt(grade: Record<string, any> | undefined):
 
   for (const rt of normalizeRetakes(grade.retakes)) {
     if (rt.status !== 'Đã học') continue;
-    const r = calcResult(rt.cc, rt.gk, rt.ck);
+    const r = calcGradeResult(rt);
     const he4 = parseFloat(r.he4);
     const he10 = parseFloat(r.he10);
     if (!Number.isNaN(he4)) {
@@ -205,7 +214,7 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
         done++;
         return;
       }
-      const r = calcResult(g.cc, g.gk, g.ck);
+      const r = calcGradeResult(g);
       const origHe4 = parseFloat(r.he4);
       const origHe10 = parseFloat(r.he10);
       if (Number.isNaN(origHe4)) {
@@ -228,7 +237,7 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
           return;
         }
         if (rt.status !== 'Đã học') return;
-        const rtRes = calcResult(rt.cc, rt.gk, rt.ck);
+        const rtRes = calcGradeResult(rt);
         const rtHe4 = parseFloat(rtRes.he4);
         const rtHe10 = parseFloat(rtRes.he10);
         if (Number.isNaN(rtHe4)) return;
@@ -302,17 +311,14 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
 }
 
 export function exportGradesToCSV(profile: any, grades: Record<string, any> = {}) {
-  const headers = ['STT', 'Mã môn', 'Tên môn', 'Số TC', 'Loại', 'Học kỳ', 'Trạng thái', 'CC', 'GK', 'CK', 'Hệ 10', 'Chữ', 'Hệ 4'];
+  const headers = ['STT', 'Mã môn', 'Tên môn', 'Số TC', 'Loại', 'Học kỳ', 'Trạng thái', 'Hệ 10', 'Chữ', 'Hệ 4'];
   const rows = subjectDatabase.map((sub, i) => {
     const g = grades?.[sub.id] || {};
     let st = g.status || 'Chưa học';
     if (sub.excludeCPA && st === 'Đã học') st = 'Đạt';
-    const r = sub.excludeCPA ? { he10: '—', chu: '—', he4: '—' } : calcResult(g.cc, g.gk, g.ck);
+    const r = sub.excludeCPA ? { he10: '—', chu: '—', he4: '—' } : calcGradeResult(g);
     return [i + 1, sub.code, sub.name, sub.credits, sub.type,
     g.semester ? `Kỳ ${g.semester}` : '—', st,
-    g.cc !== undefined && g.cc !== null && g.cc !== '' ? g.cc : '—',
-    g.gk !== undefined && g.gk !== null && g.gk !== '' ? g.gk : '—',
-    g.ck !== undefined && g.ck !== null && g.ck !== '' ? g.ck : '—',
     r.he10, r.chu, r.he4];
   });
   const csv = [headers, ...rows].map(r => r.map(c => {

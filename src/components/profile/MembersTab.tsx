@@ -7,7 +7,7 @@ import { ETHNICITIES, BLOOD_TYPES, PROVINCES } from '../../constants/profileCons
 import { ProfileForm } from './ProfileForm';
 import { GradesTable } from './GradesTable';
 import { subjectDatabase } from '../../data';
-import { calcResult } from '../../utils/gradeUtils';
+import { calcGradeResult } from '../../utils/gradeUtils';
 
 function MemberDetail({ member, onBack, canEdit }) {
   const { grades, updateMemberProfile, updateRole, syncGrades, isSuperAdmin, kickMember } = useApp();
@@ -592,7 +592,7 @@ export function MembersTab() {
                         if (st === 'Được miễn') cellContent = <span className="text-blue-400 font-bold">Miễn</span>;
                         else if (st === 'Đang học') cellContent = <span className="text-yellow-400 font-bold">Đang</span>;
                         else if (st === 'Đã học') {
-                          const r = calcResult(g.cc, g.gk, g.ck);
+                          const r = calcGradeResult(g);
                           if (r.chu !== '—') {
                             const color = gradeColor(r.he10);
                             cellContent = <span className={`font-bold ${color}`}>{r.chu}</span>;

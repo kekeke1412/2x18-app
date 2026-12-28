@@ -10,8 +10,8 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { subjectDatabase, calculateHe10, getHe4 } from '../../data';
-import { clampScore } from '../../utils/gradeUtils';
+import { subjectDatabase } from '../../data';
+import { calcGradeResult } from '../../utils/gradeUtils';
 
 /**
  * Computes average completed (passed) subjects per active member WITHIN each semester (LOG-10).
@@ -32,8 +32,9 @@ export function computeGroupSemesterVelocity(allGrades: Record<string, any> = {}
         if (sub.excludeCPA) {
           passed = true;
         } else {
-          const h10 = calculateHe10(clampScore(sg.cc), clampScore(sg.gk), clampScore(sg.ck));
-          passed = h10 === null || getHe4(h10) >= 1.0;
+          const r = calcGradeResult(sg);
+          const h4 = parseFloat(r.he4);
+          passed = Number.isNaN(h4) || h4 >= 1.0;
         }
       }
       if (!passed) return;

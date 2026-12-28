@@ -56,6 +56,7 @@ export type GradeStatus =
   | 'Không học';
 
 export interface GradeRetake {
+  he10?: number | string;
   cc?: number | string;
   gk?: number | string;
   ck?: number | string;
@@ -64,6 +65,7 @@ export interface GradeRetake {
 }
 
 export interface GradeRecord {
+  he10?: number | string;
   cc?: number | string;
   gk?: number | string;
   ck?: number | string;

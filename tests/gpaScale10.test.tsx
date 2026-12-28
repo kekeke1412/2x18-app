@@ -233,10 +233,28 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     expect(stats.retakeEntries[0].passed).toBe(true);
   });
 
+  it('matches OneVNU 21-credit semester exactly (9.42 / 3.97) using direct he10 entry', () => {
+    const grades = {
+      PHY1050: { status: 'Đã học', semester: '1', he10: '9.7' },
+      FLF1107: { status: 'Đã học', semester: '1', he10: '10.0' },
+      PHY1107: { status: 'Đã học', semester: '1', he10: '9.0' },
+      THL1057: { status: 'Đã học', semester: '1', he10: '9.1' },
+      VNU1001: { status: 'Đã học', semester: '1', he10: '9.3' },
+      HUS1022: { status: 'Đã học', semester: '1', he10: '8.9' },
+      HUS1024: { status: 'Đã học', semester: '1', he10: '9.3' },
+    };
+    const stats = calcGpaStats(grades);
+    expect(stats.credits).toBe(21);
+    expect(stats.semGPA['1']).toBe('3.97');
+    expect(stats.semGPA10['1']).toBe('9.42');
+    expect(stats.cpa).toBe('3.97');
+    expect(stats.cpa10).toBe('9.42');
+  });
+
   it('auto-adds chained retake rows in GradesTable when a retake fails again, and stops once passed', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const grades = {
-      [subA.id]: { status: 'Đã học', semester: '1', cc: '2', gk: '2', ck: '2' },
+      [subA.id]: { status: 'Đã học', semester: '1', he10: '2.0' },
     };
 
     render(<GradesTable profile={{ fullName: 'Test SV' }} grades={grades} onSave={onSave} canEdit={true} />);
@@ -249,9 +267,7 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     // Fail retake #1 in semester 2 -> retake #2 automatically appears underneath!
     fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 kỳ`), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 trạng thái`), { target: { value: 'Đã học' } });
-    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 CC`), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 GK`), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 CK`), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 1 hệ 10`), { target: { value: '3.0' } });
 
     expect(screen.getByText('Trượt tiếp')).toBeTruthy();
     expect(screen.getByText('Học lại lần 2')).toBeTruthy();
@@ -259,9 +275,7 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     // Pass retake #2 in semester 3 -> marked passed, no retake #3 row!
     fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 kỳ`), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 trạng thái`), { target: { value: 'Đã học' } });
-    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 CC`), { target: { value: '8.6' } });
-    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 GK`), { target: { value: '8.6' } });
-    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 CK`), { target: { value: '8.6' } });
+    fireEvent.change(screen.getByLabelText(`${subA.code} học lại lần 2 hệ 10`), { target: { value: '8.6' } });
 
     expect(screen.getByText('✓ Đã qua môn')).toBeTruthy();
     expect(screen.queryByText('Học lại lần 3')).toBeNull();
@@ -273,6 +287,8 @@ describe('10-point GPA/CPA calculation & Group GPA tie-breaker', () => {
     const saved = onSave.mock.calls[0][0];
     expect(saved[subA.id].retakes).toHaveLength(2);
     expect(saved[subA.id].retakes[0].semester).toBe('2');
+    expect(saved[subA.id].retakes[0].he10).toBe('3');
     expect(saved[subA.id].retakes[1].semester).toBe('3');
+    expect(saved[subA.id].retakes[1].he10).toBe('8.6');
   });
 });
