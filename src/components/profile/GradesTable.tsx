@@ -134,7 +134,12 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
     <div>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-5">
         {[
-          { label: 'CPA Tích lũy (Hệ 4)', value: gpaStats.cpa, color: 'text-green-400' },
+          {
+            label: 'CPA Tích lũy (Hệ 4)',
+            value: gpaStats.cpa,
+            sub: gpaStats.cpa10 !== '—' ? `Hệ 10: ${gpaStats.cpa10}` : undefined,
+            color: 'text-green-400',
+          },
           { label: 'Tín chỉ đạt', value: `${gpaStats.credits}/133`, color: 'text-blue-400' },
           {
             label: 'TC trượt (Điểm F)', value: gpaStats.failed?.length
@@ -147,7 +152,8 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
         ].map(s => (
           <div key={s.label} className="bg-[#1a1a1a] border border-gray-800/60 rounded-2xl p-4">
             <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">{s.label}</div>
-            <div className={`text-2xl font-black ${s.color}`}>{s.value}</div>
+            <div className={`text-2xl font-black tabular-nums ${s.color}`}>{s.value}</div>
+            {s.sub && <div className="text-[11px] font-semibold text-gray-400 mt-1 tabular-nums">{s.sub}</div>}
           </div>
         ))}
       </div>
@@ -157,7 +163,10 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
           {Object.entries(gpaStats.semGPA).sort(([a], [b]) => Number(a) - Number(b)).map(([k, v]) => (
             <div key={k} className="bg-[#1a1a1a] border border-gray-800/60 rounded-xl px-5 py-3 text-center shrink-0">
               <div className="text-[10px] text-gray-500 font-bold uppercase">Học kỳ {k}</div>
-              <div className="text-xl font-black text-green-400">{v}</div>
+              <div className="text-xl font-black text-green-400 tabular-nums">{v}</div>
+              <div className="text-[11px] font-semibold text-gray-400 mt-0.5 tabular-nums">
+                Hệ 10: {gpaStats.semGPA10?.[k] || '—'}
+              </div>
             </div>
           ))}
         </div>

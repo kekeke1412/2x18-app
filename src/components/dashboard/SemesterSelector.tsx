@@ -19,7 +19,7 @@ if (typeof window !== 'undefined' && !('ResizeObserver' in window)) {
   };
 }
 
-export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: any) {
+export function SemesterSelector({ semGPA, semGPA10, semesterNames, updateSemesterName }: any) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -41,6 +41,7 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
     sem,
     name: semesterNames[sem] || `Học kỳ ${sem}`,
     gpa: Number(parseFloat(semGPA[sem]).toFixed(2)) || 0,
+    gpa10: semGPA10?.[sem] || '—',
   }));
 
   return (
@@ -102,7 +103,11 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
                   fontWeight: 700,
                   color: 'var(--text-primary)',
                 }}
-                formatter={(val: any) => [`${Number(val).toFixed(2)} / 4.0`, 'GPA']}
+                formatter={(val: any, _name: any, item: any) => {
+                  const g10 = item?.payload?.gpa10;
+                  const suffix = g10 && g10 !== '—' ? ` · Hệ 10: ${g10}` : '';
+                  return [`${Number(val).toFixed(2)} / 4.0${suffix}`, 'GPA'];
+                }}
               />
               <Area
                 type="monotone"
@@ -122,6 +127,7 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
           {sems.map(sem => {
             const isEd = editing === sem;
             const gpa = semGPA[sem];
+            const gpa10 = semGPA10?.[sem];
             return (
               <div
                 key={sem}
@@ -168,14 +174,23 @@ export function SemesterSelector({ semGPA, semesterNames, updateSemesterName }: 
                       setEditing(sem);
                       setDraft(semesterNames[sem] || `Học kỳ ${sem}`);
                     }}
-                    className="group flex items-center gap-1.5 text-left min-h-[32px] py-1"
+                    className="group flex items-center gap-2 text-left min-h-[36px] py-0.5"
                     title="Nhấn để đổi tên học kỳ"
                   >
-                    <span className="text-xs font-semibold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
-                      {semesterNames[sem] || `Học kỳ ${sem}`}:
-                    </span>
-                    <span className="text-xs font-extrabold text-[var(--semantic-blue-text)] tabular-nums">{gpa}</span>
-                    <Edit3 className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-75 group-hover:opacity-100 group-hover:text-[var(--semantic-blue-text)] transition-all" />
+                    <div className="flex flex-col leading-tight">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-semibold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
+                          {semesterNames[sem] || `Học kỳ ${sem}`}:
+                        </span>
+                        <span className="text-xs font-extrabold text-[var(--semantic-blue-text)] tabular-nums">{gpa}</span>
+                      </div>
+                      {gpa10 && gpa10 !== '—' && (
+                        <span className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums mt-0.5">
+                          Hệ 10: {gpa10}
+                        </span>
+                      )}
+                    </div>
+                    <Edit3 className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-75 group-hover:opacity-100 group-hover:text-[var(--semantic-blue-text)] transition-all shrink-0" />
                   </button>
                 )}
               </div>

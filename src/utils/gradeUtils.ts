@@ -61,9 +61,9 @@ export function isActiveElectiveSelection(sub: any, grade: Record<string, any> |
  * - Earned credits per elective block are capped at `electiveLimits[group]`.
  */
 export function calcGpaStats(grades: Record<string, any> = {}) {
-  let totalPoints = 0, totalCredits = 0, earnedCredits = 0;
+  let totalPoints = 0, totalPoints10 = 0, totalCredits = 0, earnedCredits = 0;
   let learning = 0, done = 0;
-  const semGPA: Record<string, { pts: number; cr: number }> = {};
+  const semGPA: Record<string, { pts: number; pts10: number; cr: number }> = {};
   const failed: any[] = [];
 
   // 1. Count active (non-failed) credits per elective group
@@ -124,6 +124,7 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
       }
       const r = calcResult(g.cc, g.gk, g.ck);
       const he4 = parseFloat(r.he4);
+      const he10 = parseFloat(r.he10);
       if (Number.isNaN(he4)) {
         // Marked completed without numeric scores yet
         done++;
@@ -132,11 +133,13 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
 
       // Mục 0.1: Both passing and F grades count in CPA & semester GPA denominator
       totalPoints += he4 * sub.credits;
+      if (!Number.isNaN(he10)) totalPoints10 += he10 * sub.credits;
       totalCredits += sub.credits;
       const semKey = String(g.semester || '').trim();
       if (semKey) {
-        if (!semGPA[semKey]) semGPA[semKey] = { pts: 0, cr: 0 };
+        if (!semGPA[semKey]) semGPA[semKey] = { pts: 0, pts10: 0, cr: 0 };
         semGPA[semKey].pts += he4 * sub.credits;
+        if (!Number.isNaN(he10)) semGPA[semKey].pts10 += he10 * sub.credits;
         semGPA[semKey].cr += sub.credits;
       }
 
@@ -149,23 +152,30 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
     }
   });
 
-  const cpa = totalCredits ? (Math.round((totalPoints / totalCredits + Number.EPSILON) * 100) / 100).toFixed(2) : '—';
+  const fmt2 = (num: number) => (Math.round((num + Number.EPSILON) * 100) / 100).toFixed(2);
+  const cpa = totalCredits ? fmt2(totalPoints / totalCredits) : '—';
+  const cpa10 = totalCredits ? fmt2(totalPoints10 / totalCredits) : '—';
   const semGPAFmt: Record<string, string> = {};
+  const semGPA10Fmt: Record<string, string> = {};
   Object.entries(semGPA)
     .sort(([a], [b]) => Number(a) - Number(b))
     .forEach(([k, v]) => {
       if (v.cr > 0) {
-        semGPAFmt[k] = (Math.round((v.pts / v.cr + Number.EPSILON) * 100) / 100).toFixed(2);
+        semGPAFmt[k] = fmt2(v.pts / v.cr);
+        semGPA10Fmt[k] = fmt2(v.pts10 / v.cr);
       }
     });
   return {
     cpa,
+    cpa10,
     credits: earnedCredits,
     learning,
     done,
     semGPA: semGPAFmt,
+    semGPA10: semGPA10Fmt,
     failed,
     rawPoints: totalPoints,
+    rawPoints10: totalPoints10,
     rawCredits: totalCredits,
   };
 }

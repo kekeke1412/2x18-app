@@ -14,17 +14,38 @@ import { computeCPA, cpaColor } from '../../utils/dashboardUtils';
 import { useOptionalApp } from '../../context/AppContext';
 import UserAvatar from '../UserAvatar';
 
+export function sortMembersByGpa<T extends { cpa: number; cpa10?: number; rawCpa10?: number }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    if (b.cpa !== a.cpa) return b.cpa - a.cpa;
+    const a10 = Number.isFinite(a.cpa10) ? (a.cpa10 as number) : -1;
+    const b10 = Number.isFinite(b.cpa10) ? (b.cpa10 as number) : -1;
+    if (b10 !== a10) return b10 - a10;
+    const aRaw10 = Number.isFinite(a.rawCpa10) ? (a.rawCpa10 as number) : -1;
+    const bRaw10 = Number.isFinite(b.rawCpa10) ? (b.rawCpa10 as number) : -1;
+    return bRaw10 - aRaw10;
+  });
+}
+
 export function GroupGPACard({ myGrades, allGrades, members }: any) {
   const app: any = useOptionalApp();
   const isCore = Boolean(app?.isCore);
   const patternId = useId().replace(/:/g, '');
 
-  const { myCPA, groupCPA, memberCPAs } = useMemo(() => {
+  const { myCPA, myCPA10, groupCPA, groupCPA10, memberCPAs } = useMemo(() => {
     const me = computeCPA(myGrades);
     const cpas = members
       .map((m: any) => {
         const g = allGrades[m.id] || {};
-        return { ...m, cpa: parseFloat(computeCPA(g).cpa) };
+        const stats = computeCPA(g);
+        const cpa = parseFloat(stats.cpa);
+        const cpa10 = parseFloat(stats.cpa10);
+        const rawCpa10 = stats.rawCredits > 0 ? stats.rawPoints10 / stats.rawCredits : 0;
+        return {
+          ...m,
+          cpa,
+          cpa10: Number.isNaN(cpa10) ? 0 : cpa10,
+          rawCpa10,
+        };
       })
       .filter((m: any) => !Number.isNaN(m.cpa) && m.cpa > 0);
 
@@ -35,13 +56,30 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
         ).toFixed(2)
       : '0.00';
 
-    return { myCPA: me.cpa, groupCPA: grpAvg, memberCPAs: cpas };
+    const grpAvg10 = cpas.length
+      ? (
+          Math.round((cpas.reduce((s: number, m: any) => s + m.cpa10, 0) / cpas.length + Number.EPSILON) * 100) /
+          100
+        ).toFixed(2)
+      : '0.00';
+
+    return {
+      myCPA: me.cpa,
+      myCPA10: me.cpa10,
+      groupCPA: grpAvg,
+      groupCPA10: grpAvg10,
+      memberCPAs: sortMembersByGpa(cpas),
+    };
   }, [myGrades, allGrades, members]);
 
   const parsedMy = parseFloat(myCPA);
   const myVal = Number.isNaN(parsedMy) ? 0 : parsedMy;
+  const parsedMy10 = parseFloat(myCPA10);
+  const myVal10 = Number.isNaN(parsedMy10) ? 0 : parsedMy10;
   const parsedGrp = parseFloat(groupCPA);
   const grpVal = Number.isNaN(parsedGrp) ? 0 : parsedGrp;
+  const parsedGrp10 = parseFloat(groupCPA10);
+  const grpVal10 = Number.isNaN(parsedGrp10) ? 0 : parsedGrp10;
   const diff = (Math.round((myVal - grpVal + Number.EPSILON) * 100) / 100).toFixed(2);
   const isAbove = myVal >= grpVal;
 
@@ -49,18 +87,20 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
     {
       name: '● Bạn',
       cpa: Number((Math.round((myVal + Number.EPSILON) * 100) / 100).toFixed(2)),
+      cpa10: myVal10.toFixed(2),
       fill: '#4285F4',
     },
     {
       name: '▲ Nhóm TB',
       cpa: Number((Math.round((grpVal + Number.EPSILON) * 100) / 100).toFixed(2)),
+      cpa10: grpVal10.toFixed(2),
       fill: `url(#grpStripe-${patternId})`,
     },
   ];
 
   return (
     <div className="glass overflow-hidden">
-      <div className="px-5 py-4 border-b border-[var(--border-default)] flex items-center justify-between">
+      <div className="px-5 py-4 border-b border-[var(--border-default)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#34A853]/15 flex items-center justify-center text-[#34A853]">
             <TrendingUp className="w-4 h-4" strokeWidth={1.85} />
@@ -68,8 +108,14 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
           <h3 className="font-bold text-[var(--text-primary)] text-sm">So sánh GPA nhóm</h3>
         </div>
         <div className="flex items-center gap-3 text-[11px] font-bold tabular-nums">
-          <span className="text-[#4285F4]">● Bạn: {myVal.toFixed(2)}</span>
-          <span className="text-[#34A853]">▲ Nhóm: {grpVal.toFixed(2)}</span>
+          <div className="text-right leading-tight">
+            <div className="text-[#4285F4]">● Bạn: {myVal.toFixed(2)}</div>
+            <div className="text-[10px] font-semibold text-[var(--text-muted)]">Hệ 10: {myVal10.toFixed(2)}</div>
+          </div>
+          <div className="text-right leading-tight">
+            <div className="text-[#34A853]">▲ Nhóm: {grpVal.toFixed(2)}</div>
+            <div className="text-[10px] font-semibold text-[var(--text-muted)]">Hệ 10: {grpVal10.toFixed(2)}</div>
+          </div>
         </div>
       </div>
 
@@ -112,7 +158,11 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
                   fontSize: '12px',
                   fontWeight: 700,
                 }}
-                formatter={(val: any) => [`${Number(val).toFixed(2)} / 4.0`, 'CPA']}
+                formatter={(val: any, _name: any, item: any) => {
+                  const c10 = item?.payload?.cpa10;
+                  const suffix = c10 ? ` · Hệ 10: ${c10}` : '';
+                  return [`${Number(val).toFixed(2)} / 4.0${suffix}`, 'CPA'];
+                }}
               />
               <Bar dataKey="cpa" radius={[10, 10, 4, 4]}>
                 {chartData.map((entry, idx) => (
@@ -144,18 +194,21 @@ export function GroupGPACard({ myGrades, allGrades, members }: any) {
             <div className="text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2">
               Danh sách GPA nhóm (Core Team)
             </div>
-            {[...memberCPAs]
-              .sort((a, b) => b.cpa - a.cpa)
-              .map((m, i) => (
+            {memberCPAs.map((m: any, i: number) => (
                 <div key={m.id} className="flex items-center gap-2">
                   <span className="text-[10px] text-[var(--text-muted)] w-4 tabular-nums">{i + 1}.</span>
                   <UserAvatar user={m} size={22} />
                   <span className="text-xs text-[var(--text-secondary)] flex-1 truncate">
                     {(m.fullName || '').split(' ').slice(-2).join(' ')}
                   </span>
-                  <span className={`text-xs font-black tabular-nums ${cpaColor(String(m.cpa))}`}>
-                    {m.cpa.toFixed(2)}
-                  </span>
+                  <div className="text-right leading-tight">
+                    <div className={`text-xs font-black tabular-nums ${cpaColor(String(m.cpa))}`}>
+                      {m.cpa.toFixed(2)}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                      Hệ 10: {m.cpa10.toFixed(2)}
+                    </div>
+                  </div>
                   <div className="w-16 h-1.5 bg-[var(--bg-subtle)] rounded-full overflow-hidden">
                     <div
                       className="h-full rounded-full bg-[#4285F4]"

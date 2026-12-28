@@ -17,11 +17,15 @@ export function computeCPA(grades: Record<string, any> = {}) {
   const stats = calcGpaStats(grades);
   return {
     cpa: stats.cpa,
+    cpa10: stats.cpa10,
     credits: stats.credits,
     learning: stats.learning,
     done: stats.done,
     failed: stats.failed,
     semGPA: stats.semGPA,
+    semGPA10: stats.semGPA10,
+    rawPoints10: stats.rawPoints10,
+    rawCredits: stats.rawCredits,
   };
 }
 

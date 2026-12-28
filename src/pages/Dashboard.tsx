@@ -250,7 +250,7 @@ export default function Dashboard() {
                   label="CPA Hiện tại"
                   value={myStats.cpa}
                   valueClass={cpaColor(myStats.cpa)}
-                  sub="Hệ 4.0 tích lũy"
+                  sub={myStats.cpa10 !== '—' ? `Hệ 10: ${myStats.cpa10}` : 'Hệ 4.0 tích lũy'}
                   color="green"
                   to="/profile"
                   navState={{ tab: 'grades' }}
@@ -350,6 +350,7 @@ export default function Dashboard() {
                   {/* Semester Summary Recharts AreaChart */}
                   <SemesterSelector
                     semGPA={myStats.semGPA}
+                    semGPA10={myStats.semGPA10}
                     semesterNames={semesterNames}
                     updateSemesterName={updateSemesterName}
                   />
