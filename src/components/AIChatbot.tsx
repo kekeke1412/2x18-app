@@ -984,8 +984,60 @@ export default function AIChatbot() {
     );
   }, [sessions, searchQuery]);
 
-  // Welcome Suggestion Chips (4–6 chips tied to app features)
+  // Welcome Suggestion Chips (context-aware by current route + role)
   const welcomeSuggestions = useMemo(() => {
+    if (!isOpen) return [];
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const pageChips: Array<{ id: string; icon: any; color: string; title: string; prompt: string }> = [];
+
+    if (currentPath.startsWith('/profile')) {
+      pageChips.push(
+        {
+          id: 'ctx_improve',
+          icon: TrendingUp,
+          color: '#34A853',
+          title: 'Top môn nên học cải thiện',
+          prompt:
+            'Dựa vào bảng điểm hiện tại của tôi, hãy phân tích các môn học cải thiện giúp nâng CPA mạnh nhất và kiểm tra ngưỡng 5% học lại theo QĐ 3626.',
+        },
+        {
+          id: 'ctx_audit',
+          icon: Target,
+          color: '#4285F4',
+          title: 'Kiểm tra tín chỉ còn thiếu',
+          prompt:
+            'Kiểm tra giúp tôi các khối tự chọn còn thiếu bao nhiêu tín chỉ và cần GPA kỳ tới bao nhiêu để đạt mục tiêu Xuất sắc 3.60?',
+        }
+      );
+    } else if (currentPath.startsWith('/subjects')) {
+      pageChips.push({
+        id: 'ctx_subject',
+        icon: BookOpen,
+        color: '#4285F4',
+        title: 'Chiến lược ôn môn đang học',
+        prompt:
+          'Dựa vào các môn tôi đang học kỳ này, hãy lập kế hoạch ôn tập trọng tâm và chỉ ra môn nào khó cần ưu tiên thời gian nhất?',
+      });
+    } else if (currentPath.startsWith('/tasks')) {
+      pageChips.push({
+        id: 'ctx_tasks',
+        icon: Target,
+        color: '#EA4335',
+        title: 'Sắp xếp ưu tiên Task sắp hạn',
+        prompt:
+          'Hãy sắp xếp lại thứ tự ưu tiên cho toàn bộ task chưa hoàn thành của tôi dựa trên hạn nộp và mức độ quan trọng để tránh bị phạt trễ hạn.',
+      });
+    } else if (currentPath.startsWith('/reports')) {
+      pageChips.push({
+        id: 'ctx_reports',
+        icon: FileText,
+        color: '#34A853',
+        title: 'Cấu trúc báo cáo bán dẫn chuẩn',
+        prompt:
+          'Gợi ý cấu trúc chuẩn cho một báo cáo nghiên cứu hoặc tổng kết seminar chuyên ngành Công nghệ Bán dẫn tại HUS.',
+      });
+    }
+
     if (isCoreUser) {
       return [
         {
@@ -994,15 +1046,16 @@ export default function AIChatbot() {
           color: '#4285F4',
           title: 'Báo cáo sức khỏe nhóm',
           prompt:
-            'Hãy lập báo cáo tổng quan sức khỏe nhóm 2X18: CPA trung bình, tỉ lệ task trễ và tình hình chuyên cần?',
+            'Hãy lập báo cáo tổng quan sức khỏe nhóm 2X18: CPA trung bình, phân bố xếp loại, môn khó nhất và tỉ lệ task trễ?',
         },
+        ...pageChips,
         {
           id: 'risk',
           icon: AlertTriangle,
           color: '#EA4335',
           title: 'Cảnh báo rủi ro học lực',
           prompt:
-            'Chỉ ra các thành viên có nguy cơ học tập (CPA < 2.5 hoặc nợ môn) và các task đang quá hạn cần giải quyết gấp?',
+            'Chỉ ra các thành viên có nguy cơ học tập (CPA < 2.5, nợ môn, hoặc gần ngưỡng 5% học lại) và các task quá hạn cần xử lý gấp?',
         },
         {
           id: 'assign',
@@ -1010,7 +1063,7 @@ export default function AIChatbot() {
           color: '#34A853',
           title: 'Phân bổ công việc & SME',
           prompt:
-            'Dựa vào khối lượng task và thế mạnh SME môn học, hãy gợi ý phân bổ lại công việc và đề xuất buổi phụ đạo?',
+            'Dựa vào khối lượng task và thế mạnh SME môn học, hãy gợi ý phân bổ lại công việc và ghép cặp Mentor A+ hỗ trợ bạn điểm thấp?',
         },
         {
           id: 'cleanroom',
@@ -1028,18 +1081,11 @@ export default function AIChatbot() {
           prompt:
             'Hướng dẫn giải phẫu một bài báo bán dẫn (IEEE TED/APL) thành Fabrication Blueprint: Vật liệu & Đế, Công đoạn nút thắt, Thông số Ion/Ioff?',
         },
-        {
-          id: 'taiwan',
-          icon: Award,
-          color: '#34A853',
-          title: 'Học bổng Bán dẫn Đài Loan',
-          prompt:
-            'Phân tích tiêu chí học bổng và hướng nghiên cứu mũi nhọn của NYCU (ICST), NTHU (CoSR) và NTU (GSAT) cho thành viên 2X18?',
-        },
-      ];
+      ].slice(0, 6);
     }
 
     return [
+      ...pageChips,
       {
         id: 'final_target',
         icon: Target,
@@ -1088,8 +1134,8 @@ export default function AIChatbot() {
         prompt:
           'Tư vấn lộ trình chuẩn bị GPA, IELTS/TOCFL và hồ sơ nghiên cứu để săn học bổng bán dẫn NYCU, NTHU, NTU Đài Loan?',
       },
-    ];
-  }, [isCoreUser]);
+    ].slice(0, 6);
+  }, [isCoreUser, isOpen]);
 
   if (!isOpen) {
     return (

@@ -741,7 +741,16 @@ export function AppProvider({ children }) {
     const { path } = await store.locate(`2x18_subject_tasks/${safeKey(sid)}`, id);
     await set(ref(db, `${path}/doneBy/${safeKey(userId)}`), Boolean(done));
   });
-  const addSubjectComment = (sid, text) => perform(`comment:${sid}`, () => store.add(`2x18_subject_comments/${safeKey(sid)}`, { id: uid(), authorId: actor().id, user: actor().fullName, text, time: new Date().toLocaleTimeString('vi'), date: new Date().toLocaleDateString('vi-VN') }));
+  const addSubjectComment = (sid, text) => perform(`comment:${sid}`, () => store.add(`2x18_subject_comments/${safeKey(sid)}`, { id: uid(), authorId: actor().id, user: actor().fullName, text, pinned: false, time: new Date().toLocaleTimeString('vi'), date: new Date().toLocaleDateString('vi-VN') }));
+  const pinSubjectComment = (sid, commentId, pinned) => perform(`commentPin:${sid}:${commentId}`, () => {
+    const me = actor();
+    const smeOwner = stateRef.current.data.smeMap?.[sid];
+    const isSubjectSme = smeOwner === me.id || smeOwner === me.fullName;
+    if (!['core', 'super_admin'].includes(me.role) && !isSubjectSme) {
+      throw new Error('Chỉ SME môn học hoặc Core Team mới có thể ghim bình luận.');
+    }
+    return patch(`2x18_subject_comments/${safeKey(sid)}`, commentId, { pinned: Boolean(pinned) });
+  }, pinned ? 'Đã ghim bình luận!' : 'Đã bỏ ghim bình luận.');
   const setSme = ({ subjectId, userId }) => perform(`sme:${subjectId}`, () => { core(); return set(ref(db, `2x18_sme/${safeKey(subjectId)}`), userId); }, 'Đã cập nhật SME!');
   const notifications = useMemo(() => personalNotifications(data.notifications, currentUser?.id), [data.notifications, currentUser?.id]);
   const markNotif = id => perform(`notif:${id}`, async () => {
@@ -791,14 +800,37 @@ export function AppProvider({ children }) {
     const { before, after }: any = await store.change('2x18_reports', id, report => ({
       ...report,
       status: 'approved',
+      revisionNote: '',
       rewarded: true,
     }));
     if (!before?.rewarded && after?.authorId) {
       await secondary(() => points(after.authorId, POINT_VALUES.REPORT_APPROVED));
     }
   }, 'Đã phê duyệt tài liệu!');
-  const reportPermission = (report, deleting = false) => { const user = actor(); if (!['core', 'super_admin'].includes(user.role) && (report.authorId !== user.id || (deleting && report.status !== 'pending'))) throw new Error('Bạn không có quyền sửa/xóa báo cáo này.'); };
-  const updateReport = (id, fields) => perform(`report:${id}`, () => store.change('2x18_reports', id, report => { reportPermission(report); const { id: _id, authorId: _authorId, status: _status, rewarded: _rewarded, ...editable } = fields; return { ...report, ...editable, updatedAt: new Date().toISOString() }; }), 'Đã cập nhật báo cáo!');
+  const requestRevisionReport = (id, revisionNote) => perform(`report:${id}`, async () => {
+    core();
+    const cleanNote = String(revisionNote || '').trim();
+    if (!cleanNote) throw new Error('Vui lòng nhập nội dung góp ý cần chỉnh sửa.');
+    const { after }: any = await store.change('2x18_reports', id, report => ({
+      ...report,
+      status: 'needs_revision',
+      revisionNote: cleanNote,
+      updatedAt: new Date().toISOString(),
+    }));
+    await secondary(() => notify(`✏️ Tài liệu "${after?.title || ''}" cần chỉnh sửa: ${cleanNote}`, 'report', '/reports'));
+  }, 'Đã gửi yêu cầu chỉnh sửa cho tác giả!');
+  const reportPermission = (report, deleting = false) => { const user = actor(); if (!['core', 'super_admin'].includes(user.role) && (report.authorId !== user.id || (deleting && report.status !== 'pending' && report.status !== 'needs_revision'))) throw new Error('Bạn không có quyền sửa/xóa báo cáo này.'); };
+  const updateReport = (id, fields) => perform(`report:${id}`, () => store.change('2x18_reports', id, report => {
+    reportPermission(report);
+    const { id: _id, authorId: _authorId, status: _status, rewarded: _rewarded, revisionNote: _rev, ...editable } = fields;
+    const resubmitted = report.status === 'needs_revision' && !['core', 'super_admin'].includes(actor().role);
+    return {
+      ...report,
+      ...editable,
+      ...(resubmitted ? { status: 'pending', revisionNote: '' } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+  }), 'Đã cập nhật báo cáo!');
   const deleteReport = id => perform(`report:${id}`, async () => {
     const { data: report } = await store.locate('2x18_reports', id);
     reportPermission(report, true);
@@ -865,9 +897,9 @@ export function AppProvider({ children }) {
     toasts, isCore, isSuperAdmin, isLearningSme, myGrades, myGradesEnriched, activeMembers: data.members.filter(m => m.status === 'active'), pendingMembers: data.members.filter(m => m.status === 'pending'),
     selectedProfileUser, setSelectedProfileUser, logout, loginWithGoogle, requireGoogleAuth, toast, rmToast,
     updateProfile, updateMemberProfile, syncGrades, updateGrade, approveUser, rejectUser, kickMember, updateRole,
-    addTask, editTask, deleteTask, toggleTask, addSubjectTask, editSubjectTask, deleteSubjectTask, tickSubjectTask, addSubjectComment, setSme,
+    addTask, editTask, deleteTask, toggleTask, addSubjectTask, editSubjectTask, deleteSubjectTask, tickSubjectTask, addSubjectComment, pinSubjectComment, setSme,
     markNotif, markAllRead, addNotif: pushNotif,
-    addReport, approveReport, updateReport, deleteReport,
+    addReport, approveReport, requestRevisionReport, updateReport, deleteReport,
     addDoc, deleteDoc, rateDoc, addContribution, updateSemesterLabel,
     restoreFromTrash, permanentDeleteTrash, emptyTrash, getMemberById, isProfileComplete, exportMembersCSV, ensureAllGradesLoaded };
   return <AppContext.Provider value={value}>

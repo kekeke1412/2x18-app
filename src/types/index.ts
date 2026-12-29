@@ -60,6 +60,7 @@ export interface GradeRetake {
   cc?: number | string;
   gk?: number | string;
   ck?: number | string;
+  weights?: [number, number, number];
   status?: GradeStatus | string;
   semester?: number | string;
 }
@@ -69,6 +70,7 @@ export interface GradeRecord {
   cc?: number | string;
   gk?: number | string;
   ck?: number | string;
+  weights?: [number, number, number];
   status?: GradeStatus | string;
   semester?: number | string;
   retakes?: GradeRetake[];
@@ -78,6 +80,12 @@ export interface GradeRecord {
 export type Grade = GradeRecord;
 export type UserGradesMap = Record<string, GradeRecord>;
 export type AllGradesMap = Record<string, UserGradesMap>;
+
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
 
 export interface TaskItem {
   id: string;
@@ -90,6 +98,8 @@ export interface TaskItem {
   deadline: string;
   date?: string;
   type?: string;
+  priority?: 'high' | 'medium' | 'low';
+  subtasks?: TaskSubtask[];
   done: boolean;
   doneAt?: string | null;
   completedBy?: string | null;
@@ -126,8 +136,11 @@ export interface SubjectComment {
   id: string;
   user: string;
   userId?: string;
+  authorId?: string;
   text: string;
   time: string;
+  date?: string;
+  pinned?: boolean;
   [key: string]: any;
 }
 
@@ -136,10 +149,12 @@ export interface ReportItem {
   title: string;
   link: string;
   type: 'event' | 'research' | 'book' | string;
-  status: 'pending' | 'approved' | string;
+  status: 'pending' | 'approved' | 'needs_revision' | string;
   authorId: string;
   description?: string;
   tags?: string[];
+  subjectId?: string;
+  revisionNote?: string;
   createdAt?: string;
   approvedAt?: string;
   approvedBy?: string;
@@ -234,12 +249,14 @@ export interface AppContextValue {
   deleteSubjectTask: (subjectId: string, taskId: string) => Promise<any>;
   tickSubjectTask: (subjectId: string, taskId: string, userId: string, done: boolean) => Promise<any>;
   addSubjectComment: (subjectId: string, text: string) => Promise<any>;
+  pinSubjectComment?: (subjectId: string, commentId: string, pinned: boolean) => Promise<any>;
   setSme: (payload: { subjectId: string; userId?: string; memberName?: string }) => Promise<any>;
   markNotif: (id: string) => Promise<any>;
   markAllRead: () => Promise<any>;
   addNotif: (msg: string, type?: string, link?: string) => Promise<any>;
   addReport: (report: Record<string, any>) => Promise<any>;
   approveReport: (id: string) => Promise<any>;
+  requestRevisionReport?: (id: string, revisionNote: string) => Promise<any>;
   updateReport: (id: string, updates: Record<string, any>) => Promise<any>;
   deleteReport: (id: string) => Promise<any>;
   addDoc: (subjectId: string, doc: Record<string, any>) => Promise<any>;

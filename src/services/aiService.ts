@@ -1,6 +1,7 @@
 // src/services/aiService.ts
 import { subjectDatabase } from '../data';
 import { calcGpaStats, calcGradeResult } from '../utils/gradeUtils';
+import { computeDegreeAudit, computeGraduationStanding, computeImprovementROI, computeSubjectDifficultyMatrix } from '../utils/gradeAnalytics';
 import { daysDiffLocal } from '../utils/stringUtils';
 import { auth } from '../firebase';
 import { createClassificationCache, validateTopics } from './reportClassification.js';
@@ -503,13 +504,26 @@ export async function chatWithAI(
 
   const personalGradesText = formatMemberGrades(myGradesEnriched, rawGrades, smeMap);
   const personalTasksText = formatMemberTasks(myTasks);
+  const auditInfo = rawGrades ? computeDegreeAudit(rawGrades) : null;
+  const gpaInfo = rawGrades ? calcGpaStats(rawGrades) : null;
+  const standingInfo = gpaInfo ? computeGraduationStanding(gpaInfo.cpa, gpaInfo.retakeCredits) : null;
+  const topRoi = rawGrades ? computeImprovementROI(rawGrades, 4.0, 3) : [];
   const personalSummary = [
     `- Họ tên: ${userName} | MSSV: ${context.mssv || currentUser?.mssv || 'N/A'}`,
     `- Điểm cống hiến: ${points} điểm`,
+    standingInfo
+      ? `- Xếp loại dự kiến (QĐ 3626): ${standingInfo.finalRank} | Học lại: ${standingInfo.retakeCredits} TC (${standingInfo.retakePct}%${standingInfo.demotedByRetake ? ' — VƯỢT NGƯỠNG 5% HẠ BẬC' : ''})`
+      : '',
+    auditInfo
+      ? `- Khối tự chọn còn thiếu: ${auditInfo.electives.filter(e => !e.complete).map(e => `${e.label} (thiếu ${e.missing} TC)`).join(', ') || 'Đã đủ tất cả khối tự chọn'}`
+      : '',
+    topRoi.length > 0
+      ? `- Top môn cải thiện nâng CPA mạnh nhất: ${topRoi.map(r => `${r.code} (${r.currentLetter}→A+: +${r.deltaCpa.toFixed(2)} CPA)`).join(', ')}`
+      : '',
     '',
     personalGradesText,
     personalTasksText,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   const contextData: Record<string, any> = {
     userName,
@@ -588,18 +602,37 @@ export async function analyzeEarlyWarning(members, tasks, allGrades = {}) {
 
     const userGrades = allGrades[m.id] || {};
     const stats = calcGpaStats(userGrades);
+    const standing = computeGraduationStanding(stats.cpa, stats.retakeCredits);
+    const semVals = Object.entries(stats.semGPA)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => parseFloat(v))
+      .filter(n => !Number.isNaN(n));
+    const gpaDeltaLastSem = semVals.length >= 2
+      ? Number((semVals[semVals.length - 1] - semVals[semVals.length - 2]).toFixed(2))
+      : null;
 
     return {
       name: m.fullName,
       role: m.role,
       cpa: stats.cpa,
+      cpa10: stats.cpa10,
+      standing: standing.finalRank,
+      retakeCreditsPct: standing.retakePct,
+      demotedByRetake: standing.demotedByRetake,
+      gpaDeltaLastSem,
       failedCoursesCount: (stats.failed || []).length,
       activeTasks: memberTasks.length - doneTasks,
       overdueTasks,
     };
   });
 
-  const user = `DỮ LIỆU ĐỘI NGŨ:\n${JSON.stringify(memberStats, null, 2)}`;
+  const hardestSubjects = computeSubjectDifficultyMatrix(allGrades, members)
+    .filter(s => s.completedCount >= 2)
+    .sort((a, b) => a.avgHe10 - b.avgHe10)
+    .slice(0, 5)
+    .map(s => ({ code: s.code, name: s.name, avgHe10: s.avgHe10, failRate: s.failRate }));
+
+  const user = `DỮ LIỆU ĐỘI NGŨ:\n${JSON.stringify({ members: memberStats, hardestSubjects }, null, 2)}`;
   const res = await callAI('early_warning', user, { temperature: 0.4, model: 'deepseek-chat' });
   return safeJson(res, { warnings: [], overallHealth: 'good', suggestion: 'Không có cảnh báo bất thường.' });
 }

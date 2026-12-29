@@ -1,9 +1,9 @@
 // src/pages/Subjects.jsx
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   BookOpen, Search, ShieldCheck, User, ChevronDown, ChevronUp,
   FileText, X, Star, MessageSquare, Send, Plus, Trash2, Check, Edit3, Link, Users,
-  CheckCircle2, Circle, Clock, Book
+  CheckCircle2, Circle, Clock, Book, Pin, Sparkles, Award, ExternalLink
 } from 'lucide-react';
 import { subjectDatabase } from '../data';
 import { useApp } from '../context/AppContext';
@@ -13,7 +13,41 @@ import UserAvatar from '../components/UserAvatar';
 import GlassDialog from '../components/ui/GlassDialog';
 import { safeExternalUrl, isImeComposing } from '../utils/stringUtils';
 import { UPLOAD_ACCEPT_ATTR, validateUploadFile } from '../utils/fileValidation';
-import { useSmeMap, useDocs, useSubjectTasks, useSubjectComments, useMembers } from '../hooks/useDomainQueries';
+import { useSmeMap, useDocs, useSubjectTasks, useSubjectComments, useMembers, useReports } from '../hooks/useDomainQueries';
+import { computeSubjectDifficultyMatrix } from '../utils/gradeAnalytics';
+import { renderLatexString, safeSetMathHTML } from '../utils/sanitizeHtml';
+
+const STANDARD_CHECKLIST_TEMPLATE = [
+  'Tổng hợp slide & giáo trình trọng tâm',
+  'Hoàn thành bài tập các chương',
+  'Giải đề giữa kỳ / cuối kỳ các năm trước',
+  'Hệ thống công thức & lý thuyết cốt lõi',
+];
+
+function MathInlineChunk({ latex }: { latex: string }) {
+  const refEl = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    void safeSetMathHTML(refEl.current, renderLatexString(latex, false));
+  }, [latex]);
+  return <span ref={refEl} className="inline-block align-middle mx-0.5" />;
+}
+
+function CommentTextWithMath({ text }: { text: string }) {
+  const raw = String(text || '');
+  if (!raw.includes('$')) return <>{raw}</>;
+  const parts = raw.split(/(\$[^$\n]+\$)/g);
+  return (
+    <>
+      {parts.map((part, idx) =>
+        part.startsWith('$') && part.endsWith('$') && part.length > 2 ? (
+          <MathInlineChunk key={idx} latex={part.slice(1, -1)} />
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
+}
 
 const progressColor = p => p>=80?'#22c55e':p>=50?'#3b82f6':p>=25?'#f59e0b':'#ef4444';
 
@@ -297,21 +331,36 @@ function SubjectTaskPanel({ subjectId, isSme, currentUser, onOpenStats }) {
     addSubjectTask(subjectId, { title:newTitle.trim(), createdBy:currentUser?.fullName });
     setNewTitle(''); setAdding(false);
   };
+  const doAddTemplate = async () => {
+    const existing = new Set(tasks.map(t => String(t.title || '').trim().toLowerCase()));
+    for (const item of STANDARD_CHECKLIST_TEMPLATE) {
+      if (!existing.has(item.toLowerCase())) {
+        await addSubjectTask(subjectId, { title: item, createdBy: currentUser?.fullName });
+      }
+    }
+  };
   const doEdit = (t) => { editSubjectTask(subjectId, {...t, title:editText}); setEditId(null); };
 
   return (
     <div className="p-4 border-b border-gray-800/60">
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex items-center justify-between mb-2 flex-wrap gap-1.5">
         <h4 className="text-xs font-bold text-gray-400 flex items-center gap-1.5">
           <Check className="w-3.5 h-3.5"/> Checklist học ({myDone}/{tasks.length})
         </h4>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <span className="text-[10px] font-bold" style={{color:progressColor(progress)}}>{progress}%</span>
           {isSme && (
-            <button onClick={()=>setAdding(v=>!v)}
-              className="text-[10px] text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-lg hover:bg-blue-500/10">
-              <Plus className="w-3 h-3 inline"/> Thêm mục
-            </button>
+            <>
+              <button type="button" onClick={doAddTemplate}
+                title="Thêm nhanh 4 mục checklist ôn thi chuẩn"
+                className="text-[10px] text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-lg hover:bg-emerald-500/10">
+                <Sparkles className="w-3 h-3 inline mr-0.5"/> Mẫu ôn thi
+              </button>
+              <button onClick={()=>setAdding(v=>!v)}
+                className="text-[10px] text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-lg hover:bg-blue-500/10">
+                <Plus className="w-3 h-3 inline"/> Thêm mục
+              </button>
+            </>
           )}
           {onOpenStats && (
             <button onClick={onOpenStats}
@@ -390,8 +439,8 @@ function SubjectTaskPanel({ subjectId, isSme, currentUser, onOpenStats }) {
 }
 
 // ── Subject Card ───────────────────────────────────────────────────────────
-function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, docs: docsProp, members, currentUser, rateDoc, grades, onViewProgress, onOpenStats }) {
-  const { addSubjectComment, deleteDoc } = useApp();
+function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, docs: docsProp, members, currentUser, rateDoc, grades, onViewProgress, onOpenStats, subjectStat, linkedReports = [] }: any) {
+  const { addSubjectComment, pinSubjectComment, deleteDoc } = useApp();
   const { data: subjectTasks = {} } = useSubjectTasks();
   const { data: subjectComments = {} } = useSubjectComments();
   const [expanded,   setExpanded]   = useState(false);
@@ -400,7 +449,10 @@ function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, do
   const tasks    = toArr(subjectTasks[sub.id]);
   const myDone   = tasks.filter(t=>t.doneBy?.[currentUser?.id]).length;
   const progress = tasks.length > 0 ? Math.round(myDone / tasks.length * 100) : 0;
-  const comments = toArr(subjectComments[sub.id]);
+  const comments = useMemo(
+    () => [...toArr(subjectComments[sub.id])].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
+    [subjectComments, sub.id]
+  );
   const isActiveSme = isSme && grade?.status === 'Đang học';
   const smeMember = members.find(m => m.id === sme || m.fullName === sme);
   const docs = toArr(docsProp).filter(d => {
@@ -445,7 +497,19 @@ function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, do
               {isSme && <span className="badge badge-yellow">Phụ trách</span>}
             </div>
             <h3 className="font-bold text-white text-sm leading-tight">{sub.name}</h3>
-            <div className="text-xs text-gray-600 mt-0.5">{sub.credits} TC · {sub.type}</div>
+            <div className="text-xs text-gray-600 mt-0.5 flex items-center gap-2 flex-wrap">
+              <span>{sub.credits} TC · {sub.type}</span>
+              {subjectStat && subjectStat.completedCount > 0 && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 tabular-nums">
+                  TB nhóm: {subjectStat.avgHe10.toFixed(1)} ({subjectStat.avgHe4.toFixed(2)})
+                </span>
+              )}
+              {subjectStat && subjectStat.mentors?.length > 0 && (
+                <span className="text-[10px] font-bold text-amber-400 inline-flex items-center gap-0.5" title={`Mentor A/A+: ${subjectStat.mentors.map(m => m.fullName).join(', ')}`}>
+                  <Award className="w-3 h-3" /> {subjectStat.mentors.length} A/A+
+                </span>
+              )}
+            </div>
           </div>
           <button onClick={()=>setExpanded(v=>!v)} className="p-1.5 hover:bg-[#252525] rounded-lg text-gray-500 shrink-0 border border-gray-800">
             {expanded?<ChevronUp className="w-4 h-4"/>:<ChevronDown className="w-4 h-4"/>}
@@ -611,18 +675,64 @@ function SubjectCard({ sub, grade, sme, isCore, isSme, onChangeSme, onUpload, do
               </div>
             </div>
 
+            {linkedReports.length > 0 && (
+              <div className="p-4 border-b border-gray-800/60">
+                <h4 className="text-xs font-bold text-gray-400 mb-2">Báo cáo / Nghiên cứu liên quan ({linkedReports.length})</h4>
+                <div className="space-y-1.5">
+                  {linkedReports.map(rep => {
+                    const safeUrl = safeExternalUrl(rep.link);
+                    return (
+                      <div key={rep.id} className="flex items-center gap-2 px-2.5 py-1.5 bg-[#111] rounded-xl border border-gray-800/40 text-[11px]">
+                        <ExternalLink className="w-3 h-3 text-teal-400 shrink-0" />
+                        {safeUrl ? (
+                          <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-gray-200 hover:text-teal-300 truncate flex-1">
+                            {rep.title}
+                          </a>
+                        ) : (
+                          <span className="font-semibold text-gray-300 truncate flex-1">{rep.title}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="p-4">
-              <h4 className="text-xs font-bold text-gray-400 mb-2">Hỏi đáp SME</h4>
-              <div className="space-y-2 mb-2 max-h-28 overflow-y-auto custom-scrollbar">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-xs font-bold text-gray-400">Hỏi đáp SME</h4>
+                <span className="text-[10px] text-gray-600">Hỗ trợ công thức $LaTeX$</span>
+              </div>
+              <div className="space-y-2 mb-2 max-h-36 overflow-y-auto custom-scrollbar">
                 {comments.map(c=>(
-                  <div key={c.id} className="bg-[#1a1a1a] p-2 rounded-lg border border-gray-800 text-xs text-gray-300">
-                    <div className="flex justify-between font-bold text-blue-400 mb-1"><span>{c.user}</span><span>{c.time}</span></div>
-                    {c.text}
+                  <div key={c.id} className={`p-2 rounded-lg border text-xs text-gray-300 ${c.pinned ? 'bg-amber-500/8 border-amber-500/30' : 'bg-[#1a1a1a] border-gray-800'}`}>
+                    <div className="flex items-center justify-between gap-2 font-bold text-blue-400 mb-1">
+                      <span className="flex items-center gap-1.5">
+                        {c.pinned && <Pin className="w-3 h-3 text-amber-400" />}
+                        {c.user}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-gray-500 font-normal">{c.time}</span>
+                        {(isCore || isSme) && pinSubjectComment && (
+                          <button
+                            type="button"
+                            onClick={() => pinSubjectComment(sub.id, c.id, !c.pinned)}
+                            title={c.pinned ? 'Bỏ ghim bình luận' : 'Ghim bình luận quan trọng'}
+                            className={`p-0.5 rounded transition-colors ${c.pinned ? 'text-amber-400 hover:text-gray-400' : 'text-gray-600 hover:text-amber-400'}`}
+                          >
+                            <Pin className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="leading-relaxed break-words">
+                      <CommentTextWithMath text={c.text} />
+                    </div>
                   </div>
                 ))}
               </div>
               <div className="flex gap-2">
-                <input value={comment} onChange={e=>setComment(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !isImeComposing(e)) handleComment(); }} placeholder="Nhập bình luận..." className="input-dark flex-1 text-xs py-1.5 px-3"/>
+                <input value={comment} onChange={e=>setComment(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !isImeComposing(e)) handleComment(); }} placeholder="Nhập bình luận (có thể dùng $E_g = 1.12 eV$)..." className="input-dark flex-1 text-xs py-1.5 px-3"/>
                 <button onClick={handleComment} className="p-1.5 bg-blue-600 text-white rounded-lg"><Send className="w-4 h-4"/></button>
               </div>
             </div>
@@ -641,15 +751,63 @@ export default function Subjects() {
   const { data: smeMap = {} } = useSmeMap();
   const { data: docs = {} } = useDocs();
   const { data: members = [] } = useMembers();
+  const { data: reports = [] } = useReports();
   const activeMembers = useMemo(() => members.filter((m: any) => m.status === 'active'), [members]);
   const [search,      setSearch]     = useState('');
   const [filterType,  setFilterType] = useState('learning');
+  const [docTypeFilter, setDocTypeFilter] = useState('all');
   const [uploadSub,   setUploadSub]  = useState(null);
   const [memberProgress, setMemberProgress] = useState(null);
   const [groupProgress, setGroupProgress] = useState(null);
 
   const isUserSme = (subId: string) =>
     Boolean(currentUser && (smeMap[subId] === currentUser.id || smeMap[subId] === currentUser.fullName));
+
+  const subjectStatsById = useMemo(() => {
+    if (!isCore) return {};
+    const matrix = computeSubjectDifficultyMatrix(grades, activeMembers);
+    return Object.fromEntries(matrix.map(item => [item.id, item]));
+  }, [isCore, grades, activeMembers]);
+
+  const approvedReportsBySub = useMemo(() => {
+    const map: Record<string, any[]> = {};
+    (reports || []).forEach((r: any) => {
+      if (r?.status === 'approved' && r?.subjectId) {
+        if (!map[r.subjectId]) map[r.subjectId] = [];
+        map[r.subjectId].push(r);
+      }
+    });
+    return map;
+  }, [reports]);
+
+  // Global document index across all 70 subjects
+  const allDocsFlattened = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list: Array<{ doc: any; subject: any }> = [];
+    subjectDatabase.forEach(sub => {
+      const userIsSme = Boolean(
+        currentUser && (smeMap[sub.id] === currentUser.id || smeMap[sub.id] === currentUser.fullName)
+      );
+      const subDocs = toArr(docs[sub.id]).filter(d => {
+        if (!d.private) return true;
+        return isCore || userIsSme || currentUser?.id === d.uploadedBy;
+      });
+      subDocs.forEach(d => {
+        if (docTypeFilter !== 'all' && d.type !== docTypeFilter) return;
+        if (
+          q &&
+          !String(d.name || '').toLowerCase().includes(q) &&
+          !sub.code.toLowerCase().includes(q) &&
+          !sub.name.toLowerCase().includes(q) &&
+          !String(d.type || '').toLowerCase().includes(q)
+        ) {
+          return;
+        }
+        list.push({ doc: d, subject: sub });
+      });
+    });
+    return list;
+  }, [docs, search, docTypeFilter, isCore, currentUser, smeMap]);
 
   const filtered = subjectDatabase.filter(sub => {
     const q = search.toLowerCase();
@@ -674,14 +832,66 @@ export default function Subjects() {
           </div>
         </div>
         <div className="flex gap-2 mt-4 overflow-x-auto pb-1">
-          {[['learning','Đang học'],['done','Đã hoàn thành'],['sme','Phụ trách'],['all',`Tất cả (${subjectDatabase.length})`]].map(([k,l])=>(
+          {[['learning','Đang học'],['done','Đã hoàn thành'],['sme','Phụ trách'],['all',`Tất cả (${subjectDatabase.length})`],['docs',`Kho tài liệu (${allDocsFlattened.length})`]].map(([k,l])=>(
             <button key={k} onClick={()=>setFilterType(k)} className={`px-4 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${filterType===k?'bg-blue-600 text-white':'text-gray-500 hover:bg-[#222]'}`}>{l}</button>
           ))}
         </div>
+        {filterType === 'docs' && (
+          <div className="flex gap-1.5 mt-3 overflow-x-auto pb-1">
+            {['all', 'Đề thi', 'Slide bài giảng', 'Tóm tắt lý thuyết', 'Bài tập', 'Giáo trình', 'Paper', 'Khác'].map(t => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setDocTypeFilter(t)}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
+                  docTypeFilter === t
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#1a1a1a] text-gray-400 hover:text-white border border-gray-800'
+                }`}
+              >
+                {t === 'all' ? 'Mọi loại' : t}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 pb-28 lg:pb-6">
-        {filtered.length === 0 ? (
+        {filterType === 'docs' ? (
+          allDocsFlattened.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 bg-[#1a1a1a] border border-dashed border-gray-800 rounded-2xl text-center px-4">
+              <FileText className="w-10 h-10 text-gray-700 mb-3" />
+              <p className="text-sm text-gray-400 font-medium">Không tìm thấy tài liệu phù hợp trong toàn bộ 70 môn.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {allDocsFlattened.map(({ doc: d, subject: sub }) => {
+                const safeUrl = safeExternalUrl(d.url);
+                return (
+                  <div key={`${sub.id}-${d.id}`} className="p-3.5 rounded-2xl bg-[#1a1a1a] border border-gray-800/70 hover:border-blue-500/30 transition-all flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400 shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      {safeUrl ? (
+                        <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-white hover:text-blue-400 hover:underline line-clamp-2">
+                          {d.name}
+                        </a>
+                      ) : (
+                        <div className="text-xs font-bold text-white line-clamp-2">{d.name}</div>
+                      )}
+                      <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[10px] text-gray-400">
+                        <span className="font-bold text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded">{sub.code}</span>
+                        {d.type && <span className="px-1.5 py-0.5 rounded bg-gray-800 text-gray-300">{d.type}</span>}
+                        <span>· {d.uploadedByName || 'SME'}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 bg-[#1a1a1a] border border-dashed border-gray-800 rounded-2xl text-center px-4">
             <BookOpen className="w-10 h-10 text-gray-700 mb-3"/>
             <p className="text-sm text-gray-400 font-medium">
@@ -704,7 +914,7 @@ export default function Subjects() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <AnimatePresence mode="popLayout">
               {filtered.map(s => (
-                <SubjectCard key={s.id} sub={s} grade={myGrades[s.id]} sme={smeMap[s.id]} isCore={isCore} isSme={isUserSme(s.id)} onChangeSme={(sid,n)=>setSme({subjectId:sid,userId:n})} onUpload={setUploadSub} docs={docs[s.id]} members={activeMembers} currentUser={currentUser} rateDoc={rateDoc} grades={grades} onViewProgress={setMemberProgress} onOpenStats={setGroupProgress}/>
+                <SubjectCard key={s.id} sub={s} grade={myGrades[s.id]} sme={smeMap[s.id]} isCore={isCore} isSme={isUserSme(s.id)} onChangeSme={(sid,n)=>setSme({subjectId:sid,userId:n})} onUpload={setUploadSub} docs={docs[s.id]} members={activeMembers} currentUser={currentUser} rateDoc={rateDoc} grades={grades} onViewProgress={setMemberProgress} onOpenStats={setGroupProgress} subjectStat={subjectStatsById[s.id]} linkedReports={approvedReportsBySub[s.id] || []}/>
               ))}
             </AnimatePresence>
           </div>

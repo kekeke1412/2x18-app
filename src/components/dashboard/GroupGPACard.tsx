@@ -1,4 +1,4 @@
-import React, { useMemo, useId } from 'react';
+import React, { useMemo, useId, useState } from 'react';
 import { TrendingUp } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -30,6 +30,7 @@ export function GroupGPACard({ myGrades, allGrades, members, selectedMemberId, o
   const app: any = useOptionalApp();
   const isCore = Boolean(app?.isCore);
   const patternId = useId().replace(/:/g, '');
+  const [scale, setScale] = useState<'4' | '10'>('4');
 
   const { myCPA, myCPA10, groupCPA, groupCPA10, memberCPAs } = useMemo(() => {
     const me = computeCPA(myGrades);
@@ -87,12 +88,14 @@ export function GroupGPACard({ myGrades, allGrades, members, selectedMemberId, o
     {
       name: '● Bạn',
       cpa: Number((Math.round((myVal + Number.EPSILON) * 100) / 100).toFixed(2)),
+      cpa10Num: Number((Math.round((myVal10 + Number.EPSILON) * 100) / 100).toFixed(2)),
       cpa10: myVal10.toFixed(2),
       fill: '#4285F4',
     },
     {
       name: '▲ Nhóm TB',
       cpa: Number((Math.round((grpVal + Number.EPSILON) * 100) / 100).toFixed(2)),
+      cpa10Num: Number((Math.round((grpVal10 + Number.EPSILON) * 100) / 100).toFixed(2)),
       cpa10: grpVal10.toFixed(2),
       fill: `url(#grpStripe-${patternId})`,
     },
@@ -108,6 +111,21 @@ export function GroupGPACard({ myGrades, allGrades, members, selectedMemberId, o
           <h3 className="font-bold text-[var(--text-primary)] text-sm">So sánh GPA nhóm</h3>
         </div>
         <div className="flex items-center gap-3 text-[11px] font-bold tabular-nums">
+          <div className="flex items-center bg-[var(--bg-subtle)] p-0.5 rounded-xl border border-[var(--border-default)]">
+            {(['4', '10'] as const).map(s => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setScale(s)}
+                aria-pressed={scale === s}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors ${
+                  scale === s ? 'bg-[#1A73E8] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Hệ {s}
+              </button>
+            ))}
+          </div>
           <div className="text-right leading-tight">
             <div className="text-[#4285F4]">● Bạn: {myVal.toFixed(2)}</div>
             <div className="text-[10px] font-semibold text-[var(--text-muted)]">Hệ 10: {myVal10.toFixed(2)}</div>
@@ -143,8 +161,8 @@ export function GroupGPACard({ myGrades, allGrades, members, selectedMemberId, o
                 tickLine={false}
               />
               <YAxis
-                domain={[0, 4]}
-                ticks={[0, 2, 4]}
+                domain={scale === '10' ? [0, 10] : [0, 4]}
+                ticks={scale === '10' ? [0, 5, 10] : [0, 2, 4]}
                 tick={{ fontSize: 10, fill: 'var(--text-secondary)' }}
                 axisLine={false}
                 tickLine={false}
@@ -159,12 +177,17 @@ export function GroupGPACard({ myGrades, allGrades, members, selectedMemberId, o
                   fontWeight: 700,
                 }}
                 formatter={(val: any, _name: any, item: any) => {
+                  const c4 = item?.payload?.cpa;
                   const c10 = item?.payload?.cpa10;
-                  const suffix = c10 ? ` · Hệ 10: ${c10}` : '';
-                  return [`${Number(val).toFixed(2)} / 4.0${suffix}`, 'CPA'];
+                  return [
+                    scale === '10'
+                      ? `${Number(val).toFixed(2)} / 10 · Hệ 4: ${Number(c4).toFixed(2)}`
+                      : `${Number(val).toFixed(2)} / 4.0${c10 ? ` · Hệ 10: ${c10}` : ''}`,
+                    'CPA',
+                  ];
                 }}
               />
-              <Bar dataKey="cpa" radius={[10, 10, 4, 4]}>
+              <Bar dataKey={scale === '10' ? 'cpa10Num' : 'cpa'} radius={[10, 10, 4, 4]}>
                 {chartData.map((entry, idx) => (
                   <Cell key={idx} fill={entry.fill} />
                 ))}

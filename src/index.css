@@ -921,3 +921,40 @@ select:user-invalid {
     scroll-behavior: auto !important;
   }
 }
+
+/* ── Print-ready Academic Transcript Styling ── */
+@media print {
+  aside,
+  nav,
+  button,
+  .liquid-ambient-bg,
+  .no-print,
+  [role="status"],
+  [role="region"][aria-label*="trợ lý"],
+  [aria-label="Mở trợ lý AI"] {
+    display: none !important;
+  }
+  html, body, #root, main {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .print-transcript,
+  .print-transcript * {
+    background: transparent !important;
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+    box-shadow: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  table {
+    page-break-inside: auto;
+    border-collapse: collapse;
+    width: 100%;
+  }
+  tr {
+    page-break-inside: avoid;
+  }
+}

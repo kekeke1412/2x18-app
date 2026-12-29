@@ -1,8 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { CheckCircle, Download, Edit3, Save, XCircle, RotateCcw, Trash2 } from 'lucide-react';
+import { CheckCircle, Download, Edit3, Save, XCircle, RotateCcw, Trash2, Upload, Printer, Sliders } from 'lucide-react';
 import { subjectDatabase, electiveLimits } from '../../data';
-import { calcGpaStats, exportGradesToCSV, calcGradeResult, isActiveElectiveSelection, normalizeRetakes } from '../../utils/gradeUtils';
+import { calcGpaStats, exportGradesToCSV, calcGradeResult, isActiveElectiveSelection, normalizeRetakes, WEIGHT_PRESETS, normalizeWeights } from '../../utils/gradeUtils';
+import { parseOneVnuTranscriptText } from '../../utils/gradeAnalytics';
 import { SEMESTERS } from '../../constants/profileConstants';
+import GlassDialog from '../ui/GlassDialog';
+import { GradeAnalyticsPanel } from './GradeAnalyticsPanel';
 
 const fmtScoreCell = (v) => (v !== '' && v !== null && v !== undefined ? v : '—');
 const isEmptyRetake = (rt) =>
@@ -60,7 +63,28 @@ function GradeRow({ subject, grades, onGradeChange, isEditing, isDimmed }) {
       <td className="px-3 py-2.5 text-center text-xs text-gray-600">{subject.idx || ''}</td>
       <td className="px-4 py-2.5">
         <div className="text-xs font-semibold text-gray-200 leading-tight">{subject.name}</div>
-        <div className="text-[10px] text-gray-600 mt-0.5">{subject.code} · {subject.credits}TC {isExclude && '· (Không tính CPA)'}</div>
+        <div className="text-[10px] text-gray-600 mt-0.5 flex items-center gap-2 flex-wrap">
+          <span>{subject.code} · {subject.credits}TC {isExclude && '· (Không tính CPA)'}</span>
+          {canEnterGrades && (
+            <select
+              aria-label={`${subject.code} tỷ trọng CC-GK-CK`}
+              value={normalizeWeights(g.weights).map(w => Math.round(w * 100)).join('-')}
+              onChange={e => {
+                const found = WEIGHT_PRESETS.find(p => p.label === e.target.value);
+                if (found) {
+                  onGradeChange(subject.id, 'weights', found.value);
+                  onGradeChange(subject.id, 'he10', '');
+                }
+              }}
+              className="text-[10px] bg-[#252525] border border-gray-700/80 rounded px-1 py-0.5 text-gray-300 outline-none focus:border-blue-500"
+              title="Tỷ trọng CC - GK - CK"
+            >
+              {WEIGHT_PRESETS.map(p => (
+                <option key={p.label} value={p.label}>Tỷ trọng {p.label}</option>
+              ))}
+            </select>
+          )}
+        </div>
       </td>
       <td className="px-2 py-2.5 text-center">
         {isEditing && !isDimmed ? (
@@ -133,6 +157,11 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
   const [draftGrades, setDraftGrades] = useState(null);
   const [editBaseline, setEditBaseline] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importSemester, setImportSemester] = useState('');
+  const [isApplyingImport, setIsApplyingImport] = useState(false);
 
   // LOG-08: When editing, work on an isolated draft so remote Firebase snapshots never overwrite unsaved input
   const localGrades = isEditing && draftGrades ? draftGrades : grades;
@@ -215,9 +244,43 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
   };
 
   const gpaStats = useMemo(() => calcGpaStats(localGrades), [localGrades]);
+  const parsedImportRows = useMemo(
+    () => parseOneVnuTranscriptText(importText, localGrades, importSemester),
+    [importText, localGrades, importSemester]
+  );
+
+  const handleApplyImport = async () => {
+    if (!parsedImportRows.length || isApplyingImport) return;
+    setIsApplyingImport(true);
+    try {
+      const next = structuredClone(localGrades || {});
+      for (const row of parsedImportRows) {
+        const prev = next[row.subjectId] || {};
+        next[row.subjectId] = {
+          ...prev,
+          status: row.status,
+          ...(row.semester ? { semester: row.semester } : {}),
+          ...(row.he10 !== '—' ? { he10: String(parseFloat(row.he10)) } : {}),
+        };
+      }
+      if (isEditing) {
+        setDraftGrades(next);
+        setShowImport(false);
+        setImportText('');
+      } else {
+        const saved = await onSave(next);
+        if (saved !== false) {
+          setShowImport(false);
+          setImportText('');
+        }
+      }
+    } finally {
+      setIsApplyingImport(false);
+    }
+  };
 
   return (
-    <div>
+    <div className="print-transcript">
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-5">
         {[
           {
@@ -284,9 +347,36 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
 
 
       <div className="bg-[#1a1a1a] border border-gray-800/60 rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800/60 sticky top-0 bg-[#1a1a1a] z-10">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-gray-800/60 sticky top-0 bg-[#1a1a1a] z-10">
           <h3 className="font-bold text-white text-sm">Bảng điểm · {subjectDatabase.length} môn</h3>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 no-print">
+            <button
+              type="button"
+              onClick={() => setShowAnalytics(prev => !prev)}
+              className={`flex items-center gap-1.5 text-xs border px-3 py-1.5 rounded-xl transition-all font-bold ${
+                showAnalytics
+                  ? 'text-white bg-purple-600 border-purple-500'
+                  : 'text-purple-400 border-purple-500/25 hover:bg-purple-500/10'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" /> Phân tích &amp; Mô phỏng
+            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setShowImport(true)}
+                className="flex items-center gap-1.5 text-xs text-cyan-400 border border-cyan-500/25 px-3 py-1.5 rounded-xl hover:bg-cyan-500/10 transition-all font-bold"
+              >
+                <Upload className="w-3.5 h-3.5" /> Nhập OneVNU
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="flex items-center gap-1.5 text-xs text-gray-300 border border-gray-700 px-3 py-1.5 rounded-xl hover:bg-white/5 transition-all font-bold"
+            >
+              <Printer className="w-3.5 h-3.5" /> In / PDF
+            </button>
             <button onClick={() => exportGradesToCSV(profile, localGrades)}
               className="flex items-center gap-1.5 text-xs text-green-400 border border-green-500/20 px-3 py-1.5 rounded-xl hover:bg-green-500/10 transition-all font-bold">
               <Download className="w-3.5 h-3.5" /> Xuất CSV
@@ -309,6 +399,11 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
             </div>
           </div>
         </div>
+        {showAnalytics && (
+          <div className="p-4 sm:p-5 border-b border-gray-800/60 bg-[#141414]">
+            <GradeAnalyticsPanel grades={localGrades} />
+          </div>
+        )}
         <div className="overflow-x-auto overflow-y-auto max-h-[55vh] custom-scrollbar">
           <table className="w-full text-sm text-left">
             <thead className="text-[10px] font-black uppercase text-gray-500 bg-[#1e1e1e] sticky top-0 z-10">
@@ -677,6 +772,110 @@ export function GradesTable({ profile, grades, onSave, canEdit }) {
           </div>
         </div>
       )}
+
+      {/* OneVNU / CSV Quick Import Dialog */}
+      <GlassDialog
+        open={showImport}
+        onClose={() => setShowImport(false)}
+        title="Nhập điểm nhanh từ OneVNU / CSV"
+        subtitle="Dán văn bản sao chép từ bảng điểm hoặc chọn file CSV — tự động khớp theo mã môn"
+        maxWidthClass="max-w-2xl"
+        footer={
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-[var(--text-secondary)]">
+              Nhận diện: <strong className="text-[var(--text-primary)]">{parsedImportRows.length}</strong> môn học
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowImport(false)}
+                className="px-4 py-2 rounded-xl border border-[var(--border-default)] text-xs font-bold text-[var(--text-secondary)]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={!parsedImportRows.length || isApplyingImport}
+                onClick={handleApplyImport}
+                className="px-4 py-2 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-40 text-white text-xs font-bold"
+              >
+                {isApplyingImport ? 'Đang lưu…' : `Áp dụng ${parsedImportRows.length} môn`}
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-2">
+              <span>Gán mặc định học kỳ:</span>
+              <select
+                value={importSemester}
+                onChange={e => setImportSemester(e.target.value)}
+                className="rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] px-2 py-1 text-xs font-bold text-[var(--text-primary)]"
+              >
+                <option value="">Giữ nguyên / Tự nhận</option>
+                {SEMESTERS.map(s => <option key={s} value={s}>Kỳ {s}</option>)}
+              </select>
+            </label>
+            <label className="ml-auto inline-flex items-center gap-1.5 text-xs font-bold text-[#4285F4] cursor-pointer px-3 py-1.5 rounded-xl bg-[#4285F4]/10 border border-[#4285F4]/25">
+              <Upload className="w-3.5 h-3.5" /> Chọn file CSV/TXT
+              <input
+                type="file"
+                accept=".csv,.txt"
+                className="hidden"
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => setImportText(String(reader.result || ''));
+                  reader.readAsText(file);
+                }}
+              />
+            </label>
+          </div>
+
+          <textarea
+            rows={5}
+            value={importText}
+            onChange={e => setImportText(e.target.value)}
+            placeholder={'Ví dụ dán mỗi dòng 1 môn:\nPHY1050 3 9.70\nFLF1107 5 10.00\nPHY1107 3 9.00\nHUS1022 2 8.90'}
+            className="w-full rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] p-3 text-xs font-mono text-[var(--text-primary)] outline-none focus:border-[#4285F4]"
+          />
+
+          {parsedImportRows.length > 0 && (
+            <div className="max-h-56 overflow-y-auto rounded-xl border border-[var(--border-default)] custom-scrollbar">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[var(--bg-subtle)] text-[10px] uppercase text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="px-3 py-2">Môn học</th>
+                    <th className="px-2 py-2 text-center">Kỳ</th>
+                    <th className="px-2 py-2 text-center">Cũ → Mới (Hệ 10)</th>
+                    <th className="px-2 py-2 text-center">Chữ / Hệ 4</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-default)]">
+                  {parsedImportRows.map(row => (
+                    <tr key={row.subjectId}>
+                      <td className="px-3 py-2">
+                        <div className="font-bold text-[var(--text-primary)]">{row.code}</div>
+                        <div className="text-[10px] text-[var(--text-secondary)] truncate max-w-[200px]">{row.name}</div>
+                      </td>
+                      <td className="px-2 py-2 text-center text-[var(--text-secondary)]">{row.semester ? `Kỳ ${row.semester}` : '—'}</td>
+                      <td className="px-2 py-2 text-center tabular-nums">
+                        <span className="text-[var(--text-muted)]">{row.previousHe10}</span>
+                        <span className="mx-1">→</span>
+                        <span className={`font-black ${row.isChanged ? 'text-emerald-400' : 'text-[var(--text-primary)]'}`}>{row.he10}</span>
+                      </td>
+                      <td className="px-2 py-2 text-center font-bold text-[#4285F4] tabular-nums">{row.chu} ({row.he4})</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </GlassDialog>
     </div>
   );
 }

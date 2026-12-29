@@ -1,4 +1,4 @@
-import React, { useMemo, useId } from 'react';
+import React, { useMemo, useId, useState } from 'react';
 import { Users } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -21,6 +21,7 @@ if (typeof window !== 'undefined' && !('ResizeObserver' in window)) {
 
 export function GroupSemesterGPACard({ allGrades, members, semesterNames = {} }: any) {
   const gradId = useId().replace(/:/g, '');
+  const [scale, setScale] = useState<'4' | '10'>('4');
 
   const semPoints = useMemo(
     () => computeGroupSemesterGPA(allGrades, members),
@@ -33,6 +34,7 @@ export function GroupSemesterGPACard({ allGrades, members, semesterNames = {} }:
         sem: pt.sem,
         name: semesterNames[pt.sem] || `Học kỳ ${pt.sem}`,
         gpa: Number(parseFloat(pt.avg4).toFixed(2)) || 0,
+        gpa10Num: Number(parseFloat(pt.avg10).toFixed(2)) || 0,
         gpa10: pt.avg10,
         memberCount: pt.memberCount,
       })),
@@ -55,7 +57,24 @@ export function GroupSemesterGPACard({ allGrades, members, semesterNames = {} }:
             </p>
           </div>
         </div>
-        <span className="badge badge-green tabular-nums shrink-0">{semPoints.length} học kỳ</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center bg-[var(--bg-subtle)] p-0.5 rounded-xl border border-[var(--border-default)]">
+            {(['4', '10'] as const).map(s => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setScale(s)}
+                aria-pressed={scale === s}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors ${
+                  scale === s ? 'bg-[#34A853] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Hệ {s}
+              </button>
+            ))}
+          </div>
+          <span className="badge badge-green tabular-nums">{semPoints.length} học kỳ</span>
+        </div>
       </div>
 
       <div className="p-5">
@@ -82,8 +101,8 @@ export function GroupSemesterGPACard({ allGrades, members, semesterNames = {} }:
                     tickLine={false}
                   />
                   <YAxis
-                    domain={[0, 4]}
-                    ticks={[0, 1, 2, 3, 4]}
+                    domain={scale === '10' ? [0, 10] : [0, 4]}
+                    ticks={scale === '10' ? [0, 2.5, 5, 7.5, 10] : [0, 1, 2, 3, 4]}
                     tick={{ fontSize: 11, fill: 'var(--text-secondary)', fontWeight: 600 }}
                     axisLine={false}
                     tickLine={false}
@@ -98,14 +117,20 @@ export function GroupSemesterGPACard({ allGrades, members, semesterNames = {} }:
                       color: 'var(--text-primary)',
                     }}
                     formatter={(val: any, _name: any, item: any) => {
+                      const g4 = item?.payload?.gpa;
                       const g10 = item?.payload?.gpa10;
                       const cnt = item?.payload?.memberCount;
-                      return [`${Number(val).toFixed(2)} / 4.0 · Hệ 10: ${g10} (${cnt} TV)`, 'TB nhóm'];
+                      return [
+                        scale === '10'
+                          ? `${Number(val).toFixed(2)} / 10 · Hệ 4: ${Number(g4).toFixed(2)} (${cnt} TV)`
+                          : `${Number(val).toFixed(2)} / 4.0 · Hệ 10: ${g10} (${cnt} TV)`,
+                        'TB nhóm',
+                      ];
                     }}
                   />
                   <Area
                     type="monotone"
-                    dataKey="gpa"
+                    dataKey={scale === '10' ? 'gpa10Num' : 'gpa'}
                     stroke="#34A853"
                     strokeWidth={2.75}
                     fill={`url(#grpSemGreenGrad-${gradId})`}

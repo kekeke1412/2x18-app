@@ -9,8 +9,99 @@ import { uid } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from '../components/UserAvatar';
 import GlassDialog from '../components/ui/GlassDialog';
-import { useMembers, useContributions, useGamifTitles, useGamifAwards, useGamifSeasons } from '../hooks/useDomainQueries';
-import { RANKS, GAMIFICATION_RULES } from '../utils/gamificationConfig';
+import { useMembers, useContributions, useGamifTitles, useGamifAwards, useGamifSeasons, useTasks, useReports, useDocs } from '../hooks/useDomainQueries';
+import { RANKS, GAMIFICATION_RULES, POINT_VALUES } from '../utils/gamificationConfig';
+import { calcGpaStats } from '../utils/gradeUtils';
+import { computeGradeDistribution } from '../utils/gradeAnalytics';
+
+interface AutoBadge {
+  id: string;
+  icon: string;
+  name: string;
+  desc: string;
+  unlocked: boolean;
+  progress: string;
+}
+
+export function computeAutoBadges({
+  grades = {},
+  tasks = [],
+  reports = [],
+  docs = {},
+  userId = '',
+}: {
+  grades?: Record<string, any>;
+  tasks?: any[];
+  reports?: any[];
+  docs?: Record<string, any>;
+  userId?: string;
+}): AutoBadge[] {
+  const stats = calcGpaStats(grades);
+  const dist = computeGradeDistribution(grades);
+  const cpaNum = parseFloat(stats.cpa) || 0;
+  const overcomeCount = (stats.retakeEntries || []).filter(
+    (e: any) => e.passed && parseFloat(e.best?.he4 || '0') >= 3.0
+  ).length;
+
+  const uploadedDocs = Object.values(docs || {}).reduce((sum: number, list: any) => {
+    const arr = Array.isArray(list) ? list : Object.values(list || {});
+    return sum + arr.filter((d: any) => d?.uploadedBy === userId).length;
+  }, 0);
+  const approvedReports = (reports || []).filter(
+    (r: any) => r?.authorId === userId && r?.status === 'approved'
+  ).length;
+  const knowledgeTotal = uploadedDocs + approvedReports;
+
+  const onTimeTasks = (tasks || []).filter(
+    (t: any) =>
+      t?.done &&
+      (t.userId === userId || (Array.isArray(t.assignees) && t.assignees.includes(userId))) &&
+      (typeof t.rewardDelta !== 'number' || t.rewardDelta > 0)
+  ).length;
+
+  return [
+    {
+      id: 'scholar',
+      icon: '🎓',
+      name: 'Học giả Xuất sắc',
+      desc: 'Đạt CPA tích lũy từ 3.60 trở lên',
+      unlocked: cpaNum >= 3.6,
+      progress: cpaNum > 0 ? `CPA ${cpaNum.toFixed(2)}/3.60` : 'Chưa có điểm',
+    },
+    {
+      id: 'aplus_streak',
+      icon: '🔥',
+      name: 'Chuỗi A+',
+      desc: 'Đạt điểm A+ từ 5 môn học trở lên',
+      unlocked: dist.aPlusCount >= 5,
+      progress: `${dist.aPlusCount}/5 môn A+`,
+    },
+    {
+      id: 'comeback',
+      icon: '💪',
+      name: 'Vượt khó',
+      desc: 'Học lại môn trượt F và đạt từ B (≥ 3.0) trở lên',
+      unlocked: overcomeCount >= 1,
+      progress: overcomeCount >= 1 ? `Đã vượt ${overcomeCount} môn` : '0/1 môn',
+    },
+    {
+      id: 'knowledge',
+      icon: '📚',
+      name: 'Kho tri thức',
+      desc: 'Đóng góp từ 3 tài liệu môn học hoặc báo cáo đã duyệt',
+      unlocked: knowledgeTotal >= 3,
+      progress: `${knowledgeTotal}/3 tài liệu`,
+    },
+    {
+      id: 'ontime',
+      icon: '⚡',
+      name: 'Đúng hạn tuyệt đối',
+      desc: 'Hoàn thành từ 5 task đúng hạn trở lên',
+      unlocked: onTimeTasks >= 5,
+      progress: `${onTimeTasks}/5 task`,
+    },
+  ];
+}
 
 const EMBLEMS = {
   'Đồng':'◈','Bạc':'◻','Vàng':'✦','Bạch Kim':'❋',
@@ -116,14 +207,77 @@ function LbRow({ m, i, currentUser }: any) {
    MAIN EXPORT
 ══════════════════════════════════════════════════════════════ */
 export default function Gamification() {
-  const { currentUser, isSuperAdmin, isCore } = useApp();
+  const { currentUser, isSuperAdmin, isCore, myGrades } = useApp();
   const { data: members = [] } = useMembers();
   const { data: contributions = {} } = useContributions();
   const { data: titles = [] } = useGamifTitles();
   const { data: awards = {} } = useGamifAwards();
   const { data: seasons = [] } = useGamifSeasons();
+  const { data: tasks = [] } = useTasks();
+  const { data: reports = [] } = useReports();
+  const { data: docs = {} } = useDocs();
   const [tab, setTab]         = useState('current');
   const [selSeason, setSelSeason] = useState(null);
+
+  const autoBadges = useMemo(
+    () =>
+      computeAutoBadges({
+        grades: myGrades || {},
+        tasks,
+        reports,
+        docs,
+        userId: currentUser?.id || '',
+      }),
+    [myGrades, tasks, reports, docs, currentUser?.id]
+  );
+
+  const myPointLedger = useMemo(() => {
+    const uidMe = currentUser?.id;
+    if (!uidMe) return [];
+    const entries: Array<{ id: string; label: string; delta: number; date: string; kind: string }> = [];
+
+    (tasks || []).forEach((t: any) => {
+      if (!t?.done) return;
+      const isMine = t.rewardedBy === uidMe || t.userId === uidMe || (Array.isArray(t.assignees) && t.assignees.includes(uidMe));
+      if (!isMine) return;
+      const delta = typeof t.rewardDelta === 'number' ? t.rewardDelta : POINT_VALUES.TASK_ON_TIME;
+      entries.push({
+        id: `task-${t.id}`,
+        label: `Task: ${t.task || t.code || 'Nhiệm vụ'}`,
+        delta,
+        date: t.doneAt || t.deadline || '',
+        kind: delta >= 0 ? 'Hoàn thành đúng hạn' : 'Hoàn thành trễ hạn',
+      });
+    });
+
+    (reports || []).forEach((r: any) => {
+      if (r?.authorId === uidMe && (r.rewarded || r.status === 'approved')) {
+        entries.push({
+          id: `rep-${r.id}`,
+          label: `Báo cáo: ${r.title || 'Tài liệu'}`,
+          delta: POINT_VALUES.REPORT_APPROVED,
+          date: r.approvedAt || r.createdAt || '',
+          kind: 'Báo cáo được duyệt',
+        });
+      }
+    });
+
+    Object.entries(docs || {}).forEach(([sid, list]: [string, any]) => {
+      toArr(list).forEach((d: any) => {
+        if (d?.uploadedBy === uidMe) {
+          entries.push({
+            id: `doc-${sid}-${d.id}`,
+            label: `Tài liệu (${sid}): ${d.name || 'Tệp'}`,
+            delta: POINT_VALUES.UPLOAD_DOC,
+            date: d.uploadedAt || '',
+            kind: 'Đăng tài liệu môn học',
+          });
+        }
+      });
+    });
+
+    return entries.slice(0, 15);
+  }, [currentUser?.id, tasks, reports, docs]);
 
   /* admin state */
   const [showAdmin, setShowAdmin]   = useState(false);
@@ -362,6 +516,76 @@ export default function Gamification() {
                 })}
               </div>
             )}
+
+            {/* Auto Achievements & Personal Point Ledger */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+              <div className="glass p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
+                    🏅 Huy hiệu thành tích tự động
+                  </h3>
+                  <span className="text-[11px] font-bold text-emerald-400 tabular-nums">
+                    {autoBadges.filter(b => b.unlocked).length}/{autoBadges.length} đã mở
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {autoBadges.map(b => (
+                    <div
+                      key={b.id}
+                      title={b.desc}
+                      className={`p-2.5 rounded-xl border flex items-center gap-2.5 transition-all ${
+                        b.unlocked
+                          ? 'bg-emerald-500/10 border-emerald-500/30'
+                          : 'bg-[var(--bg-subtle)] border-[var(--border-default)] opacity-60'
+                      }`}
+                    >
+                      <span className="text-lg shrink-0">{b.icon}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[var(--text-primary)] truncate">{b.name}</div>
+                        <div className="text-[10px] text-[var(--text-secondary)] truncate">{b.progress}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="glass p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
+                    📜 Lịch sử cộng / trừ điểm của bạn
+                  </h3>
+                  <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                    {myPointLedger.length} hoạt động
+                  </span>
+                </div>
+                {myPointLedger.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
+                    Chưa có hoạt động cộng/trừ điểm nào được ghi nhận.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 custom-scrollbar">
+                    {myPointLedger.map(item => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-[var(--text-primary)] truncate">{item.label}</div>
+                          <div className="text-[10px] text-[var(--text-secondary)]">{item.kind}</div>
+                        </div>
+                        <span
+                          className={`font-black tabular-nums shrink-0 ${
+                            item.delta >= 0 ? 'text-emerald-400' : 'text-red-400'
+                          }`}
+                        >
+                          {item.delta >= 0 ? `+${item.delta}` : item.delta}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
 
             {/* Full list */}
             <div className="glass overflow-hidden">

@@ -3,13 +3,15 @@ import React, { useState } from 'react';
 import {
   ClipboardList, Clock, FileText, Plus, CheckCircle2, Circle,
   AlertCircle, Folder, Trash2, X, Link, Pencil,
-  ChevronDown, ChevronUp, BookOpen, Sparkles, Loader2, User as UserIcon
+  ChevronDown, ChevronUp, BookOpen, Sparkles, Loader2, User as UserIcon,
+  Download, LayoutGrid, List, Flag
 } from 'lucide-react';
 import { suggestTaskAssignment } from '../services/aiService';
 import { subjectDatabase } from '../data';
 import { useApp } from '../context/AppContext';
 import { uploadToDrive } from '../services/googleApi';
 import { daysDiffLocal, localDateStr, safeExternalUrl, isImeComposing } from '../utils/stringUtils';
+import { downloadTasksIcs } from '../utils/taskIcs';
 import { UPLOAD_ACCEPT_ATTR, validateUploadFile } from '../utils/fileValidation';
 import {
   useMembers, useTasks, useSmeMap, useDocs, useSubjectTasks
@@ -72,57 +74,89 @@ export default function Tasks() {
 
   const [activeTab,  setActiveTab]  = useState('tasks');
   const [taskScope,  setTaskScope]  = useState('mine'); // 'mine' | 'assigned' | 'all' (Core/Admin)
-  const taskPageKey = `${activeTab}|${taskScope}`;
+  const [viewMode,   setViewMode]   = useState<'list' | 'kanban'>('list');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
+  const taskPageKey = `${activeTab}|${taskScope}|${priorityFilter}`;
   const [pagination, setPagination] = useState({ key: taskPageKey, count: 25 });
   const visibleLimit = pagination.key === taskPageKey ? pagination.count : 25;
   const [isAdding,   setIsAdding]   = useState(false);
   const [editingTask, setEditingTask] = useState(null);
-  const [editForm, setEditForm] = useState({ code: '', title: '', date: '', type: 'Bắt buộc', assigneeId: '' });
+  const [editForm, setEditForm] = useState<any>({ code: '', title: '', date: '', type: 'Bắt buộc', priority: 'medium', assignees: [] });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [uploadSub,  setUploadSub]  = useState(null);
   const [expandProg, setExpandProg] = useState({});
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiSuggestion, setAiSuggestion] = useState(null);
+  const [subtaskDraft, setSubtaskDraft] = useState('');
   
-  // State for adding task (extended for Admin/Core)
-  const [newTask,    setNewTask]     = useState({ 
+  // State for adding task (extended for Admin/Core: multi-assignee, priority, subtasks)
+  const [newTask,    setNewTask]     = useState<any>({ 
     code: '', 
     title: '', 
     date: '', 
-    type: 'Bắt buộc', 
-    assigneeId: currentUser?.id || '' 
+    type: 'Bắt buộc',
+    priority: 'medium',
+    assignees: currentUser?.id ? [currentUser.id] : [],
+    subtasks: [],
   });
 
   // Môn đang học của tôi
   const userSubjects = subjectDatabase.filter(s => grades[s.id]?.status === 'Đang học');
 
+  const toggleNewAssignee = (memberId: string) => {
+    setNewTask((prev: any) => {
+      const cur: string[] = Array.isArray(prev.assignees) ? prev.assignees : [];
+      const exists = cur.includes(memberId);
+      const next = exists ? cur.filter(id => id !== memberId) : [...cur, memberId];
+      return { ...prev, assignees: next.length ? next : (currentUser?.id ? [currentUser.id] : []) };
+    });
+  };
+
+  const toggleEditAssignee = (memberId: string) => {
+    setEditForm((prev: any) => {
+      const cur: string[] = Array.isArray(prev.assignees) ? prev.assignees : [];
+      const exists = cur.includes(memberId);
+      const next = exists ? cur.filter(id => id !== memberId) : [...cur, memberId];
+      return { ...prev, assignees: next.length ? next : cur };
+    });
+  };
+
   const handleAddTask = async () => {
     if (!newTask.code || !newTask.title.trim() || !newTask.date) return;
-    const assignee = newTask.assigneeId || currentUser?.id;
+    const assignees = Array.isArray(newTask.assignees) && newTask.assignees.length
+      ? newTask.assignees
+      : [currentUser?.id].filter(Boolean);
     const saved = await ctxAddTask({
-      userId:    assignee,
-      assignees: [assignee],
+      userId:    assignees[0],
+      assignees,
       code:      newTask.code,
       subjectId: newTask.code,
       task:      newTask.title.trim(),
       deadline:  newTask.date,
       date:      newTask.date,
       type:      newTask.type,
+      priority:  newTask.priority || 'medium',
+      subtasks:  Array.isArray(newTask.subtasks) ? newTask.subtasks : [],
     });
     if (!saved) return;
     setIsAdding(false);
     setAiSuggestion(null);
-    setNewTask({ code:'', title:'', date:'', type:'Bắt buộc', assigneeId: currentUser?.id });
+    setSubtaskDraft('');
+    setNewTask({ code:'', title:'', date:'', type:'Bắt buộc', priority:'medium', assignees: currentUser?.id ? [currentUser.id] : [], subtasks: [] });
   };
 
   const openEditTask = (t) => {
+    const initialAssignees = Array.isArray(t.assignees) && t.assignees.length
+      ? [...t.assignees]
+      : [t.userId || currentUser?.id].filter(Boolean);
     setEditingTask(t);
     setEditForm({
       code: t.code || t.subjectId || '',
       title: t.task || '',
       date: t.deadline || t.date || '',
       type: t.type || 'Bắt buộc',
-      assigneeId: t.userId || (Array.isArray(t.assignees) && t.assignees[0]) || currentUser?.id || '',
+      priority: t.priority || 'medium',
+      assignees: initialAssignees,
     });
   };
 
@@ -130,9 +164,9 @@ export default function Tasks() {
     if (!editingTask || !editForm.code || !editForm.title.trim() || !editForm.date || isSavingEdit) return;
     setIsSavingEdit(true);
     try {
-      const nextAssignee = (isCore || isSuperAdmin)
-        ? (editForm.assigneeId || editingTask.userId || currentUser?.id)
-        : (editingTask.userId || currentUser?.id);
+      const nextAssignees = (isCore || isSuperAdmin)
+        ? (Array.isArray(editForm.assignees) && editForm.assignees.length ? editForm.assignees : [editingTask.userId || currentUser?.id])
+        : (Array.isArray(editingTask.assignees) && editingTask.assignees.length ? editingTask.assignees : [editingTask.userId || currentUser?.id]);
       const saved = await ctxEditTask(editingTask.id, {
         code: editForm.code,
         subjectId: editForm.code,
@@ -140,13 +174,19 @@ export default function Tasks() {
         deadline: editForm.date,
         date: editForm.date,
         type: editForm.type,
-        userId: nextAssignee,
-        assignees: [nextAssignee],
+        priority: editForm.priority || 'medium',
+        userId: nextAssignees[0],
+        assignees: nextAssignees,
       });
       if (saved) setEditingTask(null);
     } finally {
       setIsSavingEdit(false);
     }
+  };
+
+  const handleToggleSubtask = (task: any, subId: string) => {
+    const nextSubs = toArr(task.subtasks).map(s => (s.id === subId ? { ...s, done: !s.done } : s));
+    ctxEditTask(task.id, { subtasks: nextSubs });
   };
 
   const handleAiSuggest = async () => {
@@ -157,15 +197,24 @@ export default function Tasks() {
       const res = await suggestTaskAssignment(newTask.title, activeMembers, tasks, smeMap);
       if (res) {
         setAiSuggestion(res);
-        // Auto-fill some fields if possible
+        // Auto-fill assignee, deadline, priority, and subtasks from AI response
         if (res.suggestedAssignee) {
           const found = activeMembers.find(m => m.fullName === res.suggestedAssignee);
-          if (found) setNewTask(prev => ({ ...prev, assigneeId: found.id }));
+          if (found) setNewTask((prev: any) => ({ ...prev, assignees: [found.id] }));
         }
         if (res.estimatedDays) {
           const d = new Date();
           d.setDate(d.getDate() + res.estimatedDays);
-          setNewTask(prev => ({ ...prev, date: localDateStr(d) }));
+          setNewTask((prev: any) => ({ ...prev, date: localDateStr(d) }));
+        }
+        if (res.priority && ['high', 'medium', 'low'].includes(res.priority)) {
+          setNewTask((prev: any) => ({ ...prev, priority: res.priority }));
+        }
+        if (Array.isArray(res.subtasks) && res.subtasks.length) {
+          setNewTask((prev: any) => ({
+            ...prev,
+            subtasks: res.subtasks.map((st: string, i: number) => ({ id: `ai-sub-${Date.now()}-${i}`, title: st, done: false })),
+          }));
         }
       }
     } catch (err) {
@@ -185,7 +234,9 @@ export default function Tasks() {
         ? tasks
         : myTasks;
 
-  const sortedScopedTasks = [...scopedTasks].sort((a, b) => daysDiffLocal(a.deadline) - daysDiffLocal(b.deadline));
+  const sortedScopedTasks = [...scopedTasks]
+    .filter(t => priorityFilter === 'all' || (t.priority || 'medium') === priorityFilter)
+    .sort((a, b) => daysDiffLocal(a.deadline) - daysDiffLocal(b.deadline));
   const pendingTasks = sortedScopedTasks.filter(t => !t.done);
   const completedTasks = sortedScopedTasks.filter(t => t.done);
   const overdue  = pendingTasks.filter(t => daysDiffLocal(t.deadline) < 0);
@@ -200,11 +251,18 @@ export default function Tasks() {
     completedTasks.length > visibleLimit;
 
   const resolveAssigneeName = (t: any) => {
-    const uid = t.userId || (Array.isArray(t.assignees) ? t.assignees[0] : null);
-    if (!uid) return '';
-    if (uid === currentUser?.id) return myName || 'Bản thân';
-    const member = getMemberById?.(uid) || members.find((m: any) => m.id === uid);
-    return member?.fullName || '';
+    const ids = Array.isArray(t.assignees) && t.assignees.length
+      ? t.assignees
+      : (t.userId ? [t.userId] : []);
+    if (!ids.length) return '';
+    return ids
+      .map((uid: string) => {
+        if (uid === currentUser?.id) return myName || 'Bản thân';
+        const member = getMemberById?.(uid) || members.find((m: any) => m.id === uid);
+        return member?.fullName || '';
+      })
+      .filter(Boolean)
+      .join(', ');
   };
 
   // Tính tiến độ từ checklist (subjectTasks)
@@ -276,11 +334,52 @@ export default function Tasks() {
                     </div>
                   )}
                 </div>
-                <button onClick={()=>setIsAdding(v=>!v)}
-                  className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-lg shadow-blue-900/20">
-                  <Plus className="w-3.5 h-3.5"/>
-                  {isAdding?'Hủy':'Thêm Task'}
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <select
+                    aria-label="Lọc theo mức ưu tiên"
+                    value={priorityFilter}
+                    onChange={e => setPriorityFilter(e.target.value as any)}
+                    className="bg-[#1a1a1a] border border-gray-800 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-gray-300 outline-none"
+                  >
+                    <option value="all">Mọi ưu tiên</option>
+                    <option value="high">Ưu tiên Cao</option>
+                    <option value="medium">Trung bình</option>
+                    <option value="low">Thấp</option>
+                  </select>
+                  <div className="flex bg-[#1a1a1a] border border-gray-800 p-0.5 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('list')}
+                      aria-label="Xem dạng danh sách"
+                      className={`p-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('kanban')}
+                      aria-label="Xem dạng bảng Kanban"
+                      className={`p-1.5 rounded-lg transition-colors ${viewMode === 'kanban' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {pendingTasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => downloadTasksIcs(pendingTasks)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1a1a1a] hover:bg-[#222] border border-gray-800 text-[11px] font-bold text-emerald-400 transition-colors"
+                      title="Tải file lịch .ics các task sắp hạn"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Xuất .ics
+                    </button>
+                  )}
+                  <button onClick={()=>setIsAdding(v=>!v)}
+                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-lg shadow-blue-900/20">
+                    <Plus className="w-3.5 h-3.5"/>
+                    {isAdding?'Hủy':'Thêm Task'}
+                  </button>
+                </div>
               </div>
 
               <AnimatePresence>
@@ -327,27 +426,95 @@ export default function Tasks() {
                       </div>
                     </div>
 
-                    {(isCore || isSuperAdmin) && (
-                      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
-                        <div className="md:col-span-2">
-                          <label className="text-[10px] text-gray-500 font-bold block mb-1 flex items-center gap-1">
-                            <UserIcon className="w-2.5 h-2.5" /> NGƯỜI THỰC HIỆN (CORE ONLY)
-                          </label>
-                          <select className="input-dark w-full" value={newTask.assigneeId} onChange={e=>setNewTask(f=>({...f,assigneeId:e.target.value}))}>
-                            <option value={currentUser?.id}>Bản thân ({myName})</option>
-                            {activeMembers.filter(m => m.id !== currentUser?.id).map(m => (
-                              <option key={m.id} value={m.id}>{m.fullName} ({m.role})</option>
-                            ))}
-                          </select>
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
+                      <div>
+                        <label className="text-[10px] text-gray-500 font-bold block mb-1">MỨC ƯU TIÊN</label>
+                        <select className="input-dark w-full" value={newTask.priority} onChange={e=>setNewTask((f: any)=>({...f,priority:e.target.value}))}>
+                          <option value="high">Cao</option>
+                          <option value="medium">Trung bình</option>
+                          <option value="low">Thấp</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
+                        <select className="input-dark w-full" value={newTask.type} onChange={e=>setNewTask((f: any)=>({...f,type:e.target.value}))}>
+                          <option>Bắt buộc</option>
+                          <option>Tự nguyện</option>
+                          <option>Sự kiện</option>
+                          <option>Quan trọng</option>
+                        </select>
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="text-[10px] text-gray-500 font-bold block mb-1">SUBTASKS (VIỆC NHỎ)</label>
+                        <div className="flex gap-2">
+                          <input
+                            className="input-dark flex-1"
+                            placeholder="Thêm bước thực hiện..."
+                            value={subtaskDraft}
+                            onChange={e => setSubtaskDraft(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' && !isImeComposing(e) && subtaskDraft.trim()) {
+                                e.preventDefault();
+                                setNewTask((f: any) => ({ ...f, subtasks: [...(f.subtasks || []), { id: `sub-${Date.now()}`, title: subtaskDraft.trim(), done: false }] }));
+                                setSubtaskDraft('');
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!subtaskDraft.trim()) return;
+                              setNewTask((f: any) => ({ ...f, subtasks: [...(f.subtasks || []), { id: `sub-${Date.now()}`, title: subtaskDraft.trim(), done: false }] }));
+                              setSubtaskDraft('');
+                            }}
+                            className="px-3 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-bold text-gray-200"
+                          >
+                            +
+                          </button>
                         </div>
-                        <div>
-                          <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
-                          <select className="input-dark w-full" value={newTask.type} onChange={e=>setNewTask(f=>({...f,type:e.target.value}))}>
-                            <option>Bắt buộc</option>
-                            <option>Tự nguyện</option>
-                            <option>Sự kiện</option>
-                            <option>Quan trọng</option>
-                          </select>
+                      </div>
+                    </div>
+
+                    {Array.isArray(newTask.subtasks) && newTask.subtasks.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {newTask.subtasks.map((st: any) => (
+                          <span key={st.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#252525] border border-gray-700 text-xs text-gray-200">
+                            {st.title}
+                            <button
+                              type="button"
+                              onClick={() => setNewTask((f: any) => ({ ...f, subtasks: f.subtasks.filter((x: any) => x.id !== st.id) }))}
+                              className="text-gray-500 hover:text-red-400"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {(isCore || isSuperAdmin) && (
+                      <div className="pt-2">
+                        <label className="text-[10px] text-gray-500 font-bold block mb-1.5 flex items-center gap-1">
+                          <UserIcon className="w-2.5 h-2.5" /> NGƯỜI THỰC HIỆN (CÓ THỂ CHỌN NHIỀU NGƯỜI)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeMembers.map(m => {
+                            const selected = (newTask.assignees || []).includes(m.id);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => toggleNewAssignee(m.id)}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                                  selected
+                                    ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                                    : 'bg-[#121212] border-gray-800 text-gray-400 hover:text-gray-200'
+                                }`}
+                              >
+                                {selected ? '✓ ' : ''}{m.fullName}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -386,91 +553,127 @@ export default function Tasks() {
                 )}
               </AnimatePresence>
 
-              {/* Trễ hạn */}
-              {overdue.length > 0 && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }}>
-                  <div className="flex items-center gap-2 mb-2">
-                    <AlertCircle className="w-4 h-4 text-red-400"/>
-                    <span className="text-xs font-bold text-red-400 uppercase tracking-wider">Trễ hạn ({overdue.length})</span>
-                  </div>
-                  <div className="space-y-2">
-                    <AnimatePresence mode="popLayout">
-                      {visibleOverdue.map((t, i) => (
-                        <TaskRow
-                          key={t.id}
-                          index={i}
-                          task={t}
-                          assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
-                          canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
-                          onEdit={openEditTask}
-                          onToggle={ctxToggleTask}
-                          onDelete={ctxDeleteTask}
-                        />
-                      ))}
-                    </AnimatePresence>
-                  </div>
-                </motion.div>
-              )}
-
-              {/* Sắp đến */}
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>
-                <div className="flex items-center gap-2 mb-2">
-                  <Clock className="w-4 h-4 text-blue-400"/>
-                  <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">Sắp đến ({upcoming.length})</span>
+              {viewMode === 'kanban' ? (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {[
+                    { key: 'overdue', title: `Trễ hạn (${overdue.length})`, items: visibleOverdue, tone: 'text-red-400 border-red-500/25' },
+                    { key: 'upcoming', title: `Cần làm (${upcoming.length})`, items: visibleUpcoming, tone: 'text-blue-400 border-blue-500/25' },
+                    { key: 'done', title: `Hoàn thành (${completedTasks.length})`, items: visibleCompleted, tone: 'text-green-400 border-green-500/25' },
+                  ].map(col => (
+                    <div key={col.key} className={`bg-[#161616] border rounded-2xl p-3 space-y-2.5 ${col.tone}`}>
+                      <div className="text-xs font-black uppercase tracking-wider px-1">{col.title}</div>
+                      {col.items.length === 0 ? (
+                        <div className="text-center py-8 text-xs text-gray-600">Trống</div>
+                      ) : (
+                        col.items.map((t, i) => (
+                          <TaskRow
+                            key={t.id}
+                            index={i}
+                            task={t}
+                            assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                            canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                            onEdit={openEditTask}
+                            onToggle={ctxToggleTask}
+                            onToggleSubtask={handleToggleSubtask}
+                            onDelete={ctxDeleteTask}
+                          />
+                        ))
+                      )}
+                    </div>
+                  ))}
                 </div>
-                <AnimatePresence mode="popLayout">
-                  {upcoming.length > 0 ? (
-                    <motion.div layout className="space-y-2">
-                      {visibleUpcoming.map((t, i) => (
-                        <TaskRow
-                          key={t.id}
-                          index={i}
-                          task={t}
-                          assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
-                          canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
-                          onEdit={openEditTask}
-                          onToggle={ctxToggleTask}
-                          onDelete={ctxDeleteTask}
-                        />
-                      ))}
-                    </motion.div>
-                  ) : (
-                    <motion.div 
-                      key="empty"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                    >
-                      <EmptyState icon={CheckCircle2} msg="Không có task nào sắp đến"/>
+              ) : (
+                <>
+                  {/* Trễ hạn */}
+                  {overdue.length > 0 && (
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <AlertCircle className="w-4 h-4 text-red-400"/>
+                        <span className="text-xs font-bold text-red-400 uppercase tracking-wider">Trễ hạn ({overdue.length})</span>
+                      </div>
+                      <div className="space-y-2">
+                        <AnimatePresence mode="popLayout">
+                          {visibleOverdue.map((t, i) => (
+                            <TaskRow
+                              key={t.id}
+                              index={i}
+                              task={t}
+                              assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                              canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                              onEdit={openEditTask}
+                              onToggle={ctxToggleTask}
+                              onToggleSubtask={handleToggleSubtask}
+                              onDelete={ctxDeleteTask}
+                            />
+                          ))}
+                        </AnimatePresence>
+                      </div>
                     </motion.div>
                   )}
-                </AnimatePresence>
-              </motion.div>
 
-              {/* Đã hoàn thành */}
-              {completedTasks.length > 0 && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }}>
-                  <div className="flex items-center gap-2 mb-2">
-                    <CheckCircle2 className="w-4 h-4 text-green-400"/>
-                    <span className="text-xs font-bold text-green-400 uppercase tracking-wider">Đã hoàn thành ({completedTasks.length})</span>
-                  </div>
-                  <div className="space-y-2">
+                  {/* Sắp đến */}
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Clock className="w-4 h-4 text-blue-400"/>
+                      <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">Sắp đến ({upcoming.length})</span>
+                    </div>
                     <AnimatePresence mode="popLayout">
-                      {visibleCompleted.map((t, i) => (
-                        <TaskRow
-                          key={t.id}
-                          index={i}
-                          task={t}
-                          assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
-                          canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
-                          onEdit={openEditTask}
-                          onToggle={ctxToggleTask}
-                          onDelete={ctxDeleteTask}
-                        />
-                      ))}
+                      {upcoming.length > 0 ? (
+                        <motion.div layout className="space-y-2">
+                          {visibleUpcoming.map((t, i) => (
+                            <TaskRow
+                              key={t.id}
+                              index={i}
+                              task={t}
+                              assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                              canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                              onEdit={openEditTask}
+                              onToggle={ctxToggleTask}
+                              onToggleSubtask={handleToggleSubtask}
+                              onDelete={ctxDeleteTask}
+                            />
+                          ))}
+                        </motion.div>
+                      ) : (
+                        <motion.div 
+                          key="empty"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                        >
+                          <EmptyState icon={CheckCircle2} msg="Không có task nào sắp đến"/>
+                        </motion.div>
+                      )}
                     </AnimatePresence>
-                  </div>
-                </motion.div>
+                  </motion.div>
+
+                  {/* Đã hoàn thành */}
+                  {completedTasks.length > 0 && (
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <CheckCircle2 className="w-4 h-4 text-green-400"/>
+                        <span className="text-xs font-bold text-green-400 uppercase tracking-wider">Đã hoàn thành ({completedTasks.length})</span>
+                      </div>
+                      <div className="space-y-2">
+                        <AnimatePresence mode="popLayout">
+                          {visibleCompleted.map((t, i) => (
+                            <TaskRow
+                              key={t.id}
+                              index={i}
+                              task={t}
+                              assigneeName={taskScope !== 'mine' || !isAssignedToMe(t) ? resolveAssigneeName(t) : ''}
+                              canEdit={isCore || isSuperAdmin || isAssignedToMe(t)}
+                              onEdit={openEditTask}
+                              onToggle={ctxToggleTask}
+                              onToggleSubtask={handleToggleSubtask}
+                              onDelete={ctxDeleteTask}
+                            />
+                          ))}
+                        </AnimatePresence>
+                      </div>
+                    </motion.div>
+                  )}
+                </>
               )}
 
               {hasMoreTasks && (
@@ -732,32 +935,54 @@ export default function Tasks() {
               />
             </div>
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">MỨC ƯU TIÊN</label>
+              <select
+                className="input-dark w-full"
+                value={editForm.priority || 'medium'}
+                onChange={e => setEditForm((f: any) => ({ ...f, priority: e.target.value }))}
+              >
+                <option value="high">Cao</option>
+                <option value="medium">Trung bình</option>
+                <option value="low">Thấp</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
+              <select
+                className="input-dark w-full"
+                value={editForm.type}
+                onChange={e => setEditForm((f: any) => ({ ...f, type: e.target.value }))}
+              >
+                <option>Bắt buộc</option>
+                <option>Tự nguyện</option>
+                <option>Sự kiện</option>
+                <option>Quan trọng</option>
+              </select>
+            </div>
+          </div>
           {(isCore || isSuperAdmin) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[10px] text-gray-500 font-bold block mb-1">NGƯỜI THỰC HIỆN</label>
-                <select
-                  className="input-dark w-full"
-                  value={editForm.assigneeId}
-                  onChange={e => setEditForm(f => ({ ...f, assigneeId: e.target.value }))}
-                >
-                  {activeMembers.map(m => (
-                    <option key={m.id} value={m.id}>{m.fullName} ({m.role})</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-[10px] text-gray-500 font-bold block mb-1">LOẠI</label>
-                <select
-                  className="input-dark w-full"
-                  value={editForm.type}
-                  onChange={e => setEditForm(f => ({ ...f, type: e.target.value }))}
-                >
-                  <option>Bắt buộc</option>
-                  <option>Tự nguyện</option>
-                  <option>Sự kiện</option>
-                  <option>Quan trọng</option>
-                </select>
+            <div>
+              <label className="text-[10px] text-gray-500 font-bold block mb-1.5">NGƯỜI THỰC HIỆN (NHIỀU NGƯỜI)</label>
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto custom-scrollbar">
+                {activeMembers.map(m => {
+                  const selected = (editForm.assignees || []).includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => toggleEditAssignee(m.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                        selected
+                          ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                          : 'bg-[#121212] border-gray-800 text-gray-400 hover:text-gray-200'
+                      }`}
+                    >
+                      {selected ? '✓ ' : ''}{m.fullName}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -898,12 +1123,20 @@ function AddDocForm({ onSubmit, onClose, subjectCode = 'Tasks' }) {
   );
 }
 
-// ── TaskRow (UI-11 & UI-12: flex-col sm:flex-row + line-clamp-2 + >=32px icons) ──
-function TaskRow({ task, assigneeName = '', canEdit = false, onEdit, onToggle, onDelete, index = 0 }) {
+// ── TaskRow (UI-11 & UI-12: flex-col sm:flex-row + line-clamp-2 + >=32px icons + priority & subtasks) ──
+function TaskRow({ task, assigneeName = '', canEdit = false, onEdit, onToggle, onToggleSubtask, onDelete, index = 0 }: any) {
   const days   = daysDiffLocal(task.deadline);
   const isDone = Boolean(task.done);
   const isLate = !isDone && days < 0;
   const isSoon = !isDone && days >= 0 && days <= 3;
+  const subtasks = toArr(task.subtasks);
+  const prioMeta =
+    task.priority === 'high'
+      ? { label: 'Cao', cls: 'bg-red-500/15 text-red-400 border-red-500/25' }
+      : task.priority === 'low'
+        ? { label: 'Thấp', cls: 'bg-gray-500/15 text-gray-400 border-gray-700' }
+        : null;
+
   return (
     <motion.div 
       layout
@@ -911,68 +1144,91 @@ function TaskRow({ task, assigneeName = '', canEdit = false, onEdit, onToggle, o
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ delay: index * 0.03 }}
-      className={`flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-xl border hover:bg-[#1e1e1e] transition-colors group ${
+      className={`flex flex-col gap-2.5 p-4 rounded-xl border hover:bg-[#1e1e1e] transition-colors group ${
         isDone ? 'border-green-500/20 bg-green-500/5 opacity-75' : isLate ? 'border-red-500/20 bg-red-500/5' : 'border-gray-800/60 bg-[#1a1a1a]'
       }`}
     >
-      <div className="flex items-start gap-3 flex-1 min-w-0">
-        <button
-          type="button"
-          onClick={() => onToggle?.(task.id)}
-          className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl shrink-0 hover:bg-white/5 transition-colors flex items-center justify-center"
-          aria-label={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
-          title={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành (+500 XP)'}
-        >
-          {isDone ? (
-            <CheckCircle2 className="w-5 h-5 text-green-400" />
-          ) : (
-            <Circle className={`w-5 h-5 ${isLate ? 'text-red-400' : 'text-blue-400'}`} />
-          )}
-        </button>
-        <div className="flex-1 min-w-0">
-          <div className={`font-medium text-sm line-clamp-2 break-words leading-snug ${isDone ? 'line-through text-gray-500' : 'text-gray-200'}`}>{task.task}</div>
-          <div className="text-xs text-gray-500 mt-1 flex items-center gap-1.5 flex-wrap">
-            <span className="font-bold text-blue-400">{task.code || task.subjectId}</span>
-            <span>· Hạn: {task.deadline}</span>
-            {assigneeName && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-semibold">
-                <UserIcon className="w-2.5 h-2.5 text-blue-400" /> {assigneeName}
-              </span>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => onToggle?.(task.id)}
+            className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl shrink-0 hover:bg-white/5 transition-colors flex items-center justify-center"
+            aria-label={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
+            title={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành (+500 XP)'}
+          >
+            {isDone ? (
+              <CheckCircle2 className="w-5 h-5 text-green-400" />
+            ) : (
+              <Circle className={`w-5 h-5 ${isLate ? 'text-red-400' : 'text-blue-400'}`} />
             )}
+          </button>
+          <div className="flex-1 min-w-0">
+            <div className={`font-medium text-sm line-clamp-2 break-words leading-snug ${isDone ? 'line-through text-gray-500' : 'text-gray-200'}`}>{task.task}</div>
+            <div className="text-xs text-gray-500 mt-1 flex items-center gap-1.5 flex-wrap">
+              <span className="font-bold text-blue-400">{task.code || task.subjectId}</span>
+              <span>· Hạn: {task.deadline}</span>
+              {prioMeta && (
+                <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border ${prioMeta.cls}`}>
+                  <Flag className="w-2.5 h-2.5" /> {prioMeta.label}
+                </span>
+              )}
+              {assigneeName && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-semibold">
+                  <UserIcon className="w-2.5 h-2.5 text-blue-400" /> {assigneeName}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-11 sm:pl-0">
+          {isDone ? (
+            <span className="badge badge-green">Hoàn thành</span>
+          ) : (
+            <span className={`badge ${isLate?'badge-red':isSoon?'badge-yellow':'badge-gray'}`}>
+              {isLate?`Trễ ${Math.abs(days)} ngày`:days===0?'Hôm nay':`Còn ${days}d`}
+            </span>
+          )}
+          <div className="flex items-center gap-1">
+            {canEdit && onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(task)}
+                className="md:opacity-0 md:group-hover:opacity-100 min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 transition-all"
+                title="Chỉnh sửa task"
+                aria-label="Chỉnh sửa task"
+              >
+                <Pencil className="w-4 h-4"/>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { if (window.confirm('Chuyển task này vào thùng rác?')) onDelete(task.id); }}
+              className="md:opacity-0 md:group-hover:opacity-100 min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all"
+              title="Chuyển vào thùng rác"
+              aria-label="Xóa task"
+            >
+              <Trash2 className="w-4 h-4"/>
+            </button>
           </div>
         </div>
       </div>
-      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-11 sm:pl-0">
-        {isDone ? (
-          <span className="badge badge-green">Hoàn thành</span>
-        ) : (
-          <span className={`badge ${isLate?'badge-red':isSoon?'badge-yellow':'badge-gray'}`}>
-            {isLate?`Trễ ${Math.abs(days)} ngày`:days===0?'Hôm nay':`Còn ${days}d`}
-          </span>
-        )}
-        <div className="flex items-center gap-1">
-          {canEdit && onEdit && (
-            <button
-              type="button"
-              onClick={() => onEdit(task)}
-              className="md:opacity-0 md:group-hover:opacity-100 min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 transition-all"
-              title="Chỉnh sửa task"
-              aria-label="Chỉnh sửa task"
-            >
-              <Pencil className="w-4 h-4"/>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => { if (window.confirm('Chuyển task này vào thùng rác?')) onDelete(task.id); }}
-            className="md:opacity-0 md:group-hover:opacity-100 min-w-[32px] min-h-[32px] p-1.5 flex items-center justify-center rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all"
-            title="Chuyển vào thùng rác"
-            aria-label="Xóa task"
-          >
-            <Trash2 className="w-4 h-4"/>
-          </button>
+
+      {subtasks.length > 0 && (
+        <div className="pl-11 space-y-1 pt-1 border-t border-gray-800/40">
+          {subtasks.map((st: any) => (
+            <label key={st.id} className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer hover:text-gray-200">
+              <input
+                type="checkbox"
+                checked={Boolean(st.done)}
+                onChange={() => onToggleSubtask?.(task, st.id)}
+                className="w-3.5 h-3.5 accent-blue-500 rounded"
+              />
+              <span className={st.done ? 'line-through text-gray-600' : ''}>{st.title}</span>
+            </label>
+          ))}
         </div>
-      </div>
+      )}
     </motion.div>
   );
 }

@@ -9,13 +9,16 @@ import { analyzeEarlyWarning } from '../services/aiService';
 import { daysDiffLocal } from '../utils/stringUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 
-import { useSemesterNames, computeCPA, cpaColor } from '../utils/dashboardUtils';
+import { useSemesterNames, computeCPA, computeGroupSemesterGPA, cpaColor } from '../utils/dashboardUtils';
 import { SemesterSelector } from '../components/dashboard/SemesterSelector';
 import { GroupGPACard } from '../components/dashboard/GroupGPACard';
 import { GroupSemesterGPACard } from '../components/dashboard/GroupSemesterGPACard';
 import { LearningProgressCard } from '../components/dashboard/LearningProgressCard';
 import { RadarChartCard } from '../components/dashboard/RadarChartCard';
 import { GroupVelocityCard } from '../components/dashboard/GroupVelocityCard';
+import { SubjectDifficultyCard } from '../components/dashboard/SubjectDifficultyCard';
+import { GroupDistributionCard } from '../components/dashboard/GroupDistributionCard';
+import { GradeAnalyticsPanel } from '../components/profile/GradeAnalyticsPanel';
 import { StatCard } from '../components/dashboard/StatCard';
 import ProgressRing from '../components/ui/ProgressRing';
 
@@ -125,6 +128,10 @@ export default function Dashboard() {
     if (!selectedAnalyticsMember?.id) return myStats;
     return computeCPA(allGrades[selectedAnalyticsMember.id] || EMPTY_GRADES);
   }, [selectedAnalyticsMember?.id, allGrades, myStats]);
+  const groupSemPoints = useMemo(
+    () => (isCore ? computeGroupSemesterGPA(allGrades, activeMembers) : []),
+    [isCore, allGrades, activeMembers]
+  );
   const creditPct = useMemo(
     () => Math.min(100, Math.round((myStats.credits / 133) * 1000) / 10),
     [myStats.credits]
@@ -597,6 +604,7 @@ export default function Dashboard() {
                       <SemesterSelector
                         semGPA={selectedMemberStats.semGPA}
                         semGPA10={selectedMemberStats.semGPA10}
+                        groupSemPoints={groupSemPoints}
                         semesterNames={semesterNames}
                         updateSemesterName={updateSemesterName}
                         member={selectedAnalyticsMember}
@@ -621,18 +629,31 @@ export default function Dashboard() {
                     />
                   </div>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <GroupDistributionCard
+                      allGrades={allGrades}
+                      members={activeMembers}
+                      focusMemberId={selectedAnalyticsMember?.id || currentUser?.id}
+                      focusMemberName={selectedAnalyticsMember?.fullName || currentUser?.fullName}
+                    />
+                    <SubjectDifficultyCard allGrades={allGrades} members={activeMembers} />
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <RadarChartCard myGrades={myGrades} />
                     <GroupVelocityCard allGrades={allGrades} members={activeMembers} />
                   </div>
+                  <GradeAnalyticsPanel grades={myGrades} compact />
                 </>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <LearningProgressCard
-                    myGrades={myGrades}
-                    allGrades={allGrades}
-                    members={currentUser ? [currentUser] : []}
-                  />
-                  <RadarChartCard myGrades={myGrades} />
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <LearningProgressCard
+                      myGrades={myGrades}
+                      allGrades={allGrades}
+                      members={currentUser ? [currentUser] : []}
+                    />
+                    <RadarChartCard myGrades={myGrades} />
+                  </div>
+                  <GradeAnalyticsPanel grades={myGrades} />
                 </div>
               )}
             </motion.div>

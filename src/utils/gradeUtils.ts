@@ -29,18 +29,57 @@ export const getLetterGrade = (he10: number | null) => {
   return 'F';
 };
 
-export const calcResult = (cc: unknown, gk: unknown, ck: unknown, directHe10?: unknown) => {
+export const WEIGHT_PRESETS: Array<{ label: string; value: [number, number, number] }> = [
+  { label: '20-20-60', value: [0.2, 0.2, 0.6] },
+  { label: '10-30-60', value: [0.1, 0.3, 0.6] },
+  { label: '10-20-70', value: [0.1, 0.2, 0.7] },
+  { label: '20-30-50', value: [0.2, 0.3, 0.5] },
+  { label: '30-20-50', value: [0.3, 0.2, 0.5] },
+  { label: '0-40-60',  value: [0.0, 0.4, 0.6] },
+];
+
+export function normalizeWeights(raw: unknown): [number, number, number] {
+  if (Array.isArray(raw) && raw.length === 3) {
+    const nums = raw.map(Number);
+    const sum = nums[0] + nums[1] + nums[2];
+    if (nums.every(n => Number.isFinite(n) && n >= 0) && Math.abs(sum - 1) < 0.01) {
+      return [nums[0], nums[1], nums[2]];
+    }
+  }
+  return [0.2, 0.2, 0.6];
+}
+
+export const calcResult = (
+  cc: unknown,
+  gk: unknown,
+  ck: unknown,
+  directHe10?: unknown,
+  weights?: unknown
+) => {
   const direct = clampScore(directHe10);
-  const h10 = !Number.isNaN(direct)
-    ? parseFloat(direct.toFixed(1))
-    : calculateHe10(clampScore(cc), clampScore(gk), clampScore(ck));
+  let h10: number | null = null;
+  if (!Number.isNaN(direct)) {
+    h10 = parseFloat(direct.toFixed(1));
+  } else {
+    const [wCc, wGk, wCk] = normalizeWeights(weights);
+    const nCc = wCc === 0 ? 0 : clampScore(cc);
+    const nGk = wGk === 0 ? 0 : clampScore(gk);
+    const nCk = wCk === 0 ? 0 : clampScore(ck);
+    if (!Number.isNaN(nCc) && !Number.isNaN(nGk) && !Number.isNaN(nCk)) {
+      if (wCc === 0.2 && wGk === 0.2 && wCk === 0.6) {
+        h10 = calculateHe10(nCc, nGk, nCk);
+      } else {
+        h10 = parseFloat((nCc * wCc + nGk * wGk + nCk * wCk).toFixed(1));
+      }
+    }
+  }
   if (h10 === null) return { he10: '—', chu: '—', he4: '—' };
   return { he10: h10.toFixed(2), chu: getLetterGrade(h10), he4: getHe4(h10).toFixed(1) };
 };
 
 export const calcGradeResult = (grade: Record<string, any> | undefined) => {
   if (!grade) return { he10: '—', chu: '—', he4: '—' };
-  return calcResult(grade.cc, grade.gk, grade.ck, grade.he10);
+  return calcResult(grade.cc, grade.gk, grade.ck, grade.he10, grade.weights);
 };
 
 export interface RetakeAttempt {
@@ -144,7 +183,7 @@ export function isActiveElectiveSelection(sub: any, grade: Record<string, any> |
  * - Earned credits per elective block are capped at `electiveLimits[group]`.
  */
 export function calcGpaStats(grades: Record<string, any> = {}) {
-  let totalPoints = 0, totalPoints10 = 0, totalCredits = 0, earnedCredits = 0;
+  let totalPoints = 0, totalPoints10 = 0, totalCredits = 0, earnedCredits = 0, retakeCredits = 0;
   let learning = 0, done = 0;
   const semGPA: Record<string, { pts: number; pts10: number; cr: number }> = {};
   const failed: any[] = [];
@@ -269,6 +308,10 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
         failed.push({ ...sub, he10: best.r.he10, chu: best.r.chu, he4: best.r.he4, semester: best.semester });
       }
 
+      if (origHe4 < 1.0 || retakes.length > 0) {
+        retakeCredits += sub.credits;
+      }
+
       if (origHe4 < 1.0) {
         retakeEntries.push({
           ...sub,
@@ -298,6 +341,7 @@ export function calcGpaStats(grades: Record<string, any> = {}) {
     cpa,
     cpa10,
     credits: earnedCredits,
+    retakeCredits,
     learning,
     done,
     semGPA: semGPAFmt,

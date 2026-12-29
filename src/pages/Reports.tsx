@@ -3,10 +3,11 @@ import { useApp } from '../context/AppContext';
 import { 
   FileText, ExternalLink, Plus, X, Trash2, CheckCircle, 
   Clock, ShieldCheck, AlertCircle, BookOpen, Search, User,
-  Sparkles, Loader2, Pencil, Tag, RefreshCw, Layers
+  Sparkles, Loader2, Pencil, Tag, RefreshCw, Layers, MessageSquareWarning
 } from 'lucide-react';
+import { subjectDatabase } from '../data';
 import { uploadToDrive } from '../services/googleApi';
-import { classifyReport, groupReportsByTopic } from '../services/aiService';
+import { classifyReport, groupReportsByTopic, reviewReport } from '../services/aiService';
 import { useReports } from '../hooks/useDomainQueries';
 import { motion, AnimatePresence } from 'framer-motion';
 import UserAvatar from '../components/UserAvatar';
@@ -20,6 +21,13 @@ function StatusBadge({ status, isOwn }) {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-500/15 text-green-400 border border-green-500/25">
         <CheckCircle className="w-2.5 h-2.5" /> Đã duyệt
+      </span>
+    );
+  }
+  if (status === 'needs_revision') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/25">
+        <MessageSquareWarning className="w-2.5 h-2.5" /> Cần chỉnh sửa
       </span>
     );
   }
@@ -38,11 +46,11 @@ function StatusBadge({ status, isOwn }) {
 }
 
 // ── Card tài liệu ─────────────────────────────────────────────────────────────
-function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, approveReport, updateReport, deleteReport, onEdit }) {
+function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, approveReport, requestRevisionReport, updateReport, deleteReport, onEdit }: any) {
   const { toast } = useApp();
   const [isApplying, setIsApplying] = useState(false);
   const author = getMemberById(r.authorId);
-  const isPending = r.status === 'pending';
+  const isPending = r.status === 'pending' || r.status === 'needs_revision';
   const isOwn = r.authorId === currentUser?.id;
   const canModerate = isCore || isSuperAdmin;
   const canEdit = isOwn || canModerate;
@@ -50,6 +58,36 @@ function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, appro
 
   const [aiClassifyResult, setAiClassifyResult] = useState(null);
   const [isAiClassifyLoading, setIsAiClassifyLoading] = useState(false);
+  const [aiReviewResult, setAiReviewResult] = useState<any>(null);
+  const [isAiReviewing, setIsAiReviewing] = useState(false);
+  const [showRevisionBox, setShowRevisionBox] = useState(false);
+  const [revisionText, setRevisionText] = useState('');
+  const [isSendingRevision, setIsSendingRevision] = useState(false);
+
+  const handleAiReview = async () => {
+    if (isAiReviewing) return;
+    setIsAiReviewing(true);
+    try {
+      const content = [r.title, r.description].filter(Boolean).join('\n');
+      const res = await reviewReport(content, author?.fullName || 'Thành viên');
+      setAiReviewResult(res);
+    } catch (err: any) {
+      toast(err.message || 'Không thể nhận xét tài liệu bằng AI.', 'error');
+    } finally {
+      setIsAiReviewing(false);
+    }
+  };
+
+  const handleSendRevision = async () => {
+    if (!revisionText.trim() || !requestRevisionReport || isSendingRevision) return;
+    setIsSendingRevision(true);
+    const ok = await requestRevisionReport(r.id, revisionText.trim());
+    setIsSendingRevision(false);
+    if (ok) {
+      setShowRevisionBox(false);
+      setRevisionText('');
+    }
+  };
 
   const handleAiClassify = async () => {
     if (isAiClassifyLoading) return;
@@ -106,7 +144,19 @@ function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, appro
           <div className="flex items-start gap-2 flex-wrap">
             <h3 className="text-sm font-bold text-white leading-tight break-words" title={r.title}>{r.title}</h3>
             <StatusBadge status={r.status} isOwn={isOwn} />
+            {r.subjectId && (
+              <span className="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-400 border border-teal-500/25">
+                {r.subjectId}
+              </span>
+            )}
           </div>
+
+          {r.status === 'needs_revision' && r.revisionNote && (
+            <div className="mt-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-300">
+              <strong>Góp ý cần sửa:</strong> {r.revisionNote}
+              {isOwn && <span className="block text-[10px] text-rose-400/80 mt-0.5">Bấm biểu tượng bút để chỉnh sửa và nộp duyệt lại.</span>}
+            </div>
+          )}
 
           {/* Tags */}
           {r.tags && r.tags.length > 0 && (
@@ -155,15 +205,35 @@ function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, appro
             </button>
           )}
 
-          {/* Approve button — only Core/Admin */}
+          {/* Approve & Revision & AI Review buttons — only Core/Admin */}
           {canModerate && isPending && (
-            <button
-              onClick={() => approveReport(r.id)}
-              title="Duyệt tài liệu này"
-              className="flex items-center gap-1 px-2 py-1.5 bg-green-500/10 text-green-400 hover:bg-green-500/25 rounded-lg transition-colors text-[11px] font-bold btn-active"
-            >
-              <CheckCircle className="w-3.5 h-3.5" /> Duyệt
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleAiReview}
+                disabled={isAiReviewing}
+                title="AI nhận xét nhanh nội dung báo cáo"
+                className="flex items-center gap-1 px-2 py-1.5 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 rounded-lg transition-colors text-[11px] font-bold border border-indigo-500/20"
+              >
+                {isAiReviewing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                AI Nhận xét
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRevisionBox(v => !v)}
+                title="Yêu cầu tác giả chỉnh sửa"
+                className="flex items-center gap-1 px-2 py-1.5 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 rounded-lg transition-colors text-[11px] font-bold border border-rose-500/20"
+              >
+                <MessageSquareWarning className="w-3.5 h-3.5" /> Yêu cầu sửa
+              </button>
+              <button
+                onClick={() => approveReport(r.id)}
+                title="Duyệt tài liệu này"
+                className="flex items-center gap-1 px-2 py-1.5 bg-green-500/10 text-green-400 hover:bg-green-500/25 rounded-lg transition-colors text-[11px] font-bold btn-active"
+              >
+                <CheckCircle className="w-3.5 h-3.5" /> Duyệt
+              </button>
+            </>
           )}
 
           {/* Delete button */}
@@ -190,6 +260,57 @@ function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, appro
           {r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN', { day:'2-digit', month:'2-digit', year:'numeric' }) : ''}
         </span>
       </div>
+
+      {/* Revision feedback box for Core */}
+      {showRevisionBox && canModerate && (
+        <div className="p-3 rounded-xl bg-rose-500/8 border border-rose-500/25 space-y-2">
+          <textarea
+            rows={2}
+            value={revisionText}
+            onChange={e => setRevisionText(e.target.value)}
+            placeholder="Nhập lý do / góp ý để tác giả chỉnh sửa..."
+            className="input-dark text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowRevisionBox(false)} className="px-2.5 py-1 text-[11px] text-gray-400">Hủy</button>
+            <button
+              type="button"
+              disabled={!revisionText.trim() || isSendingRevision}
+              onClick={handleSendRevision}
+              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-[11px] font-bold"
+            >
+              {isSendingRevision ? 'Đang gửi…' : 'Gửi yêu cầu sửa'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* AI Review Result Box */}
+      {aiReviewResult && (
+        <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/25 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase text-indigo-300 flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> Nhận xét AI · {aiReviewResult.qualityLabel || aiReviewResult.quality}
+            </span>
+            <button type="button" onClick={() => setAiReviewResult(null)} className="text-[10px] text-gray-400 hover:text-white">Đóng</button>
+          </div>
+          {Array.isArray(aiReviewResult.summary) && aiReviewResult.summary.length > 0 && (
+            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-gray-300">
+              {aiReviewResult.summary.map((pt: string, idx: number) => <li key={idx}>{pt}</li>)}
+            </ul>
+          )}
+          <p className="text-[11px] text-gray-300 italic">{aiReviewResult.feedback}</p>
+          {canModerate && (
+            <button
+              type="button"
+              onClick={() => { setRevisionText(aiReviewResult.feedback || ''); setShowRevisionBox(true); }}
+              className="text-[10px] font-bold text-rose-300 hover:text-rose-200 underline"
+            >
+              Dùng nhận xét này làm góp ý chỉnh sửa
+            </button>
+          )}
+        </div>
+      )}
 
       {/* AI Classification Result Box */}
       <AnimatePresence>
@@ -265,7 +386,7 @@ function ReportCard({ r, getMemberById, isCore, isSuperAdmin, currentUser, appro
 export default function Reports() {
   const { 
     currentUser, isCore, isSuperAdmin, 
-    addReport, approveReport, updateReport, deleteReport, getMemberById, requireGoogleAuth,
+    addReport, approveReport, requestRevisionReport, updateReport, deleteReport, getMemberById, requireGoogleAuth,
     toast
   } = useApp();
   const { data: reports = [] } = useReports();
@@ -328,7 +449,7 @@ export default function Reports() {
     const approvedList     = [];
 
     list.forEach(r => {
-      if (r.status === 'pending') {
+      if (r.status === 'pending' || r.status === 'needs_revision') {
         if (r.authorId === currentUser?.id) {
           myPendingList.push(r);    // luôn thấy tài liệu của chính mình
         } else if (canModerate) {
@@ -406,6 +527,7 @@ export default function Reports() {
       link:     finalLink,
       type:     form.type || activeTab,
       tags:     form.tags || (addAiSuggestion?.tags || []),
+      subjectId: form.subjectId || '',
       status:   canModerate ? 'approved' : 'pending',
       authorId: currentUser?.id,
       description: form.description || '',
@@ -415,7 +537,7 @@ export default function Reports() {
     if (!saved) { setForm(f => ({ ...f, link: finalLink })); setSelectedFile(null); return setErr('Chưa lưu được báo cáo. Nội dung được giữ lại để thử lại.'); }
 
     setShowModal(false);
-    setForm({ title: '', link: '', type: activeTab, tags: [] });
+    setForm({ title: '', link: '', type: activeTab, tags: [], subjectId: '' });
     setSelectedFile(null);
     setAddAiSuggestion(null);
   };
@@ -428,6 +550,7 @@ export default function Reports() {
       link: report.link || '',
       type: report.type || activeTab,
       tags: Array.isArray(report.tags) ? [...report.tags] : [],
+      subjectId: report.subjectId || '',
       description: report.description || '',
     });
     setEditErr('');
@@ -447,6 +570,7 @@ export default function Reports() {
       link: editForm.link.trim(),
       type: editForm.type,
       tags: editForm.tags || [],
+      subjectId: editForm.subjectId || '',
       description: editForm.description || '',
       ...(editAiSuggestion ? { classification: { ...editAiSuggestion, classifiedAt: new Date().toISOString() } } : {}),
     });
@@ -530,6 +654,7 @@ export default function Reports() {
     isSuperAdmin, 
     currentUser, 
     approveReport, 
+    requestRevisionReport,
     updateReport, 
     deleteReport, 
     onEdit: handleOpenEdit 
@@ -959,6 +1084,21 @@ export default function Reports() {
           </div>
 
           <div className="space-y-1.5">
+            <label htmlFor="report-subject" className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Liên kết môn học (tùy chọn)</label>
+            <select
+              id="report-subject"
+              value={form.subjectId || ''}
+              onChange={e => setForm({ ...form, subjectId: e.target.value })}
+              className="input-dark"
+            >
+              <option value="">-- Không gắn môn cụ thể --</option>
+              {subjectDatabase.map(s => (
+                <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
             <label htmlFor="report-description" className="text-xs font-bold text-[var(--text-secondary)]">Mô tả hoặc trích đoạn cho DeepSeek</label>
             <textarea id="report-description" maxLength={6000} value={form.description || ''} onChange={e => setForm({ ...form, description: e.target.value })} rows={3} className="input-dark" placeholder="Tóm tắt nội dung để AI phân loại chính xác hơn…" />
             <p className="text-xs text-[var(--text-secondary)]">AI dùng tiêu đề và mô tả bạn nhập; không đọc nội dung file từ đường dẫn. Nội dung này sẽ được gửi tới DeepSeek khi bấm phân loại.</p>
@@ -1112,6 +1252,21 @@ export default function Reports() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="edit-report-subject" className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Liên kết môn học (tùy chọn)</label>
+            <select
+              id="edit-report-subject"
+              value={editForm.subjectId || ''}
+              onChange={e => setEditForm({ ...editForm, subjectId: e.target.value })}
+              className="input-dark"
+            >
+              <option value="">-- Không gắn môn cụ thể --</option>
+              {subjectDatabase.map(s => (
+                <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
+              ))}
+            </select>
           </div>
 
           <div className="space-y-1.5">
