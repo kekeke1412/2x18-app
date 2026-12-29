@@ -593,13 +593,6 @@ export default function Dashboard() {
                       selectedMemberId={selectedAnalyticsMember?.id || null}
                       onSelectMember={(member: any) => setSelectedAnalyticsMemberId(member.id)}
                     />
-                    <LearningProgressCard
-                      myGrades={myGrades}
-                      allGrades={allGrades}
-                      members={activeMembers}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {selectedAnalyticsMember && (
                       <SemesterSelector
                         semGPA={selectedMemberStats.semGPA}
@@ -614,6 +607,13 @@ export default function Dashboard() {
                         emptyMessage="Thành viên này chưa có dữ liệu GPA theo từng học kỳ."
                       />
                     )}
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <LearningProgressCard
+                      myGrades={myGrades}
+                      allGrades={allGrades}
+                      members={activeMembers}
+                    />
                     <GroupSemesterGPACard
                       allGrades={allGrades}
                       members={activeMembers}
